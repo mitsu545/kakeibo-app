@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<style>
+  body { font-family: sans-serif; margin: 0; padding: 12px; background: #f5f5f7; color: #222; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .card { background: #fff; border-radius: 12px; padding: 10px; text-align: center; }
+  .card small { color: #888; } .card b { display: block; font-size: 20px; margin-top: 4px; }
+  .minus { color: #d33; }
+  .box { background: #fff; border-radius: 12px; padding: 12px; margin-top: 12px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+  .chip { border: 1px solid #ccc; background: #fff; border-radius: 16px; padding: 6px 12px; font-size: 14px; }
+  .chip.on { background: #2a7; color: #fff; border-color: #2a7; }
+  input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; border: 1px solid #ccc; border-radius: 8px; margin: 4px 0; }
+  #amount { font-size: 28px; text-align: right; }
+  #save { width: 100%; font-size: 18px; padding: 12px; border: 0; border-radius: 10px; background: #2a7; color: #fff; margin-top: 8px; }
+  #save:disabled { background: #aaa; }
+  .rec { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #eee; font-size: 14px; }
+  #msg { text-align: center; color: #2a7; min-height: 1em; }
+</style>
+</head>
+<body>
+  <!-- 使えるお金 -->
+  <div class="cards">
+    <div class="card"><small>今日使える</small><b id="today">-</b></div>
+    <div class="card"><small>今週使える</small><b id="week">-</b></div>
+    <div class="card"><small>今月使える</small><b id="month">-</b></div>
+  </div>
+
+  <!-- 入力 -->
+  <div class="box">
+    <div class="row" id="types"></div>
+    <input id="amount" type="number" inputmode="numeric" placeholder="0 円">
+    <div class="row" id="cats"></div>
+    <div class="row" id="subs"></div>
+    <input id="date" type="date">
+    <input id="memo" placeholder="メモ（なくてもOK）">
+    <button id="save">記録する</button>
+    <div id="msg"></div>
+  </div>
+
+  <!-- 最近の記録 -->
+  <div class="box"><b>最近の記録</b><div id="recent"></div></div>
+
+<script>
+  let data, sel = { type: '支出', cat: '', sub: '' };
+  const $ = id => document.getElementById(id);
+  const yen = n => (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString();
+
+  // チップ（押せるボタン）を並べる
+  function chips(el, items, cur, onPick) {
+    el.innerHTML = '';
+    items.forEach(v => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (v === cur ? ' on' : '');
+      b.textContent = v;
+      b.onclick = () => onPick(v);
+      el.appendChild(b);
+    });
+  }
+
+  function render() {
+    const c = data.cats, s = data.summary;
+    chips($('types'), Object.keys(c), sel.type, v => { sel = { type: v, cat: '', sub: '' }; render(); });
+    chips($('cats'), Object.keys(c[sel.type] || {}), sel.cat, v => { sel.cat = v; sel.sub = (c[sel.type][v] || [])[0] || '-'; render(); });
+    chips($('subs'), sel.cat ? c[sel.type][sel.cat] : [], sel.sub, v => { sel.sub = v; render(); });
+    ['today', 'week', 'month'].forEach(k => { $(k).textContent = yen(s[k]); $(k).className = s[k] < 0 ? 'minus' : ''; });
+    $('recent').innerHTML = data.recent.map(r =>
+      `<div class="rec"><span>${r.date.slice(5)} ${r.cat}／${r.sub}</span><span>${r.type === '収入' ? '+' : ''}${yen(r.amount)}</span></div>`
+    ).join('') || '<small>まだありません</small>';
+  }
+
+  function load(d) { data = d; render(); }
+  function fail(e) { $('save').disabled = false; $('msg').style.color = '#d33'; $('msg').textContent = e.message; }
+
+  $('date').value = new Date().toLocaleDateString('sv-SE'); // yyyy-mm-dd（端末の日付）
+  $('save').onclick = () => {
+    if (!sel.cat) return fail({ message: '分類を選んでください' });
+    $('save').disabled = true; $('msg').textContent = '保存中…';
+    google.script.run.withSuccessHandler(d => {
+      load(d);
+      $('amount').value = ''; $('memo').value = '';
+      $('save').disabled = false; $('msg').style.color = '#2a7'; $('msg').textContent = '記録しました ✓';
+    }).withFailureHandler(fail).addRecord({
+      date: $('date').value, type: sel.type, cat: sel.cat, sub: sel.sub, amount: $('amount').value, memo: $('memo').value,
+    });
+  };
+  google.script.run.withSuccessHandler(load).withFailureHandler(fail).getData();
+</script>
+</body>
+</html>

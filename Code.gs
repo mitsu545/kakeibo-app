@@ -1,0 +1,133 @@
+// ===== 家計簿（スプシ＋GAS） =====
+// シート名と列の並び（AIで分析しやすいよう、1行=1件のシンプルな表）
+const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費', SET: '設定' };
+const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元'];
+const TZ = 'Asia/Tokyo';
+
+// ---------- 初回だけ実行：シート作成＋月初トリガー登録 ----------
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  ss.setSpreadsheetTimeZone(TZ);
+  makeSheet_(ss, SH.REC, REC_HEAD, []);
+  makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳'], [
+    ['支出', '食費', '食料品'], ['支出', '食費', '外食'], ['支出', '食費', 'コンビニ'],
+    ['支出', '日用雑貨', '消耗品'], ['支出', '日用雑貨', 'その他'],
+    ['支出', '美容・衣服', '洋服'], ['支出', '美容・衣服', '美容院'],
+    ['支出', '医療・保険', '病院代'], ['支出', '医療・保険', '薬代'],
+    ['支出', '趣味・娯楽', '本・漫画'], ['支出', '趣味・娯楽', '外食・交際'],
+    ['支出', '交通', '電車・バス'], ['支出', '副業・勉強', '本'], ['支出', 'その他', 'その他'],
+    ['収入', '給与', '-'], ['収入', '臨時収入', '-'],
+    ['振替', '貯蓄・投資', '貯金'], ['振替', '貯蓄・投資', '投資信託'],
+  ]);
+  makeSheet_(ss, SH.FIX, ['名前', '種類', 'カテゴリ', '内訳', '金額', '有効(TRUE/FALSE)'], [
+    ['家賃', '支出', '住まい', '家賃', 0, false],
+    ['携帯', '支出', '通信', '携帯電話料金', 0, false],
+  ]);
+  makeSheet_(ss, SH.SET, ['項目', '値'], [['月の予算（固定費をのぞく）', 50000]]);
+
+  // 月初トリガー（重複登録しない）
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'addFixedCosts')) {
+    ScriptApp.newTrigger('addFixedCosts').timeBased().onMonthDay(1).atHour(5).create();
+  }
+}
+
+function makeSheet_(ss, name, head, rows) {
+  if (ss.getSheetByName(name)) return; // 既にあれば触らない
+  const sh = ss.insertSheet(name);
+  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
+  if (rows.length) sh.getRange(2, 1, rows.length, head.length).setValues(rows);
+  sh.setFrozenRows(1);
+}
+
+// ---------- 月初に固定費をまとめて記録（同じ月に2回入らない） ----------
+function addFixedCosts() {
+  const ss = SpreadsheetApp.getActive();
+  const month = fmt_(new Date()).slice(0, 7);
+  const first = month + '-01';
+  // 今月すでに入っている固定費の名前（メモ列に名前を入れている）
+  const done = new Set(readRows_(SH.REC)
+    .filter(r => r[6] === '固定費' && fmt_(r[0]).startsWith(month)).map(r => r[5]));
+  const add = readRows_(SH.FIX)
+    .filter(r => r[0] && r[5] === true && !done.has(r[0]))
+    .map(r => [first, r[1], r[2], r[3], Number(r[4]), r[0], '固定費']);
+  if (add.length) {
+    const sh = ss.getSheetByName(SH.REC);
+    sh.getRange(sh.getLastRow() + 1, 1, add.length, REC_HEAD.length).setValues(add);
+  }
+}
+
+// ---------- Webアプリ ----------
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('家計簿')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// 画面の初期表示に必要なもの一式
+function getData() {
+  const cats = {}; // { 支出: { 食費: [食料品, ...] }, ... }
+  readRows_(SH.CAT).forEach(([t, c, s]) => {
+    if (!t || !c) return;
+    ((cats[t] = cats[t] || {})[c] = cats[t][c] || []).push(String(s || '-'));
+  });
+  const recs = readRows_(SH.REC);
+  const recent = recs.slice(-10).reverse()
+    .map(r => ({ date: fmt_(r[0]), type: r[1], cat: r[2], sub: r[3], amount: Number(r[4]), memo: r[5] }));
+  return { cats, summary: summary_(recs), recent };
+}
+
+// 1件追加して、最新のデータを返す
+function addRecord(o) {
+  const amount = Math.round(Number(o.amount));
+  if (!o.date || !o.type || !o.cat || !(amount > 0)) throw new Error('日付・分類・金額を確認してください');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000); // 同時に書き込んで行がずれるのを防ぐ
+  try {
+    SpreadsheetApp.getActive().getSheetByName(SH.REC)
+      .appendRow([o.date, o.type, o.cat, o.sub || '-', amount, o.memo || '', '手入力']);
+  } finally { lock.releaseLock(); }
+  return getData();
+}
+
+// ---------- 「使えるお金」の計算 ----------
+// 考え方：期間のはじめ時点の残り予算を、月末までの日数で割って「1日あたり」を出し、
+//        期間の日数ぶんを掛ける。そこから期間中に使った分を引く。
+function summary_(recs) {
+  const budget = Number(readRows_(SH.SET)[0][1]) || 0;
+  const now = new Date(fmt_(new Date()) + 'T00:00:00');
+  const mStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const mEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const wStart = new Date(now); wStart.setDate(now.getDate() - (now.getDay() + 6) % 7); // 月曜はじまり
+  const wEnd = new Date(wStart); wEnd.setDate(wStart.getDate() + 6);
+  const max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
+
+  // 予算にふくめるのは「手入力の支出」だけ（固定費・収入・振替は除く）
+  const spent = recs.filter(r => r[1] === '支出' && r[6] !== '固定費')
+    .map(r => ({ d: fmt_(r[0]), a: Number(r[4]) || 0 }));
+  const sum = (from, to) => spent.filter(x => x.d >= fmt_(from) && x.d <= fmt_(to)).reduce((s, x) => s + x.a, 0);
+  const days = (a, b) => Math.round((b - a) / 86400000) + 1;
+  const dayBefore = d => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
+
+  const canUse = (from, to) => {
+    from = max(from, mStart); to = min(to, mEnd); // 月をまたぐ週は今月分だけ
+    const left = budget - sum(mStart, dayBefore(from));
+    return Math.floor(left / days(from, mEnd) * days(from, to) - sum(from, to));
+  };
+  return {
+    budget,
+    month: canUse(mStart, mEnd),
+    week: canUse(wStart, wEnd),
+    today: canUse(now, now),
+    spentMonth: sum(mStart, mEnd),
+  };
+}
+
+// ---------- 小道具 ----------
+function readRows_(name) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(name);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+}
+function fmt_(d) {
+  return d instanceof Date ? Utilities.formatDate(d, TZ, 'yyyy-MM-dd') : String(d).slice(0, 10);
+}
