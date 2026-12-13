@@ -26,6 +26,14 @@
   .main:disabled, .sub:disabled { opacity: .5; }
   .sub { flex: 1; font-size: 15px; padding: 10px; border: 1px solid #ccc; border-radius: 10px; background: #fff; }
   .sub.del { color: #d33; border-color: #d33; }
+  /* 分類のマス目 */
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0; }
+  .tile { border: 1px solid #e3e3e3; background: #fff; border-radius: 10px; padding: 8px 2px; font-size: 11px; color: #444; }
+  .tile i { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: 0 auto 4px;
+            border-radius: 50%; background: #eef6f1; font-style: normal; font-size: 20px; }
+  .tile.on { border-color: #2a7; background: #eef6f1; font-weight: bold; } .tile.on i { background: #2a7; color: #fff; }
+  /* 日ごとの履歴 */
+  .day { display: flex; justify-content: space-between; background: #f0f0f2; margin: 10px -12px 0; padding: 4px 12px; font-size: 12px; color: #666; }
   .rec { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; font-size: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 6px; }
   th, td { padding: 6px 2px; border-bottom: 1px solid #eee; text-align: right; } th:first-child, td:first-child { text-align: left; }
@@ -50,7 +58,7 @@
     <div class="box" id="input-box">
       <div class="row" id="types"></div>
       <input id="amount" type="number" inputmode="numeric" placeholder="0 円">
-      <div class="row" id="cats"></div>
+      <div class="grid" id="cats"></div>
       <div class="row" id="subs"></div>
       <input id="date" type="date">
       <input id="memo" placeholder="メモ（なくてもOK）">
@@ -98,10 +106,40 @@
     });
   }
 
+  // 分類をアイコンのマス目で並べる
+  function tiles(el, items, cur, onPick) {
+    el.innerHTML = '';
+    items.forEach(v => {
+      const b = document.createElement('button');
+      b.className = 'tile' + (v === cur ? ' on' : '');
+      b.innerHTML = `<i>${esc(data.icons[v] || [...v][0])}</i>${esc(v)}`;
+      b.onclick = () => onPick(v);
+      el.appendChild(b);
+    });
+  }
+
+  // 今月の記録を日ごとにまとめる（見出しにその日の支出合計）
+  function history() {
+    const W = '日月火水木金土';
+    let html = '', day = '';
+    data.monthRecs.forEach((r, i) => {
+      if (r.date !== day) {
+        day = r.date;
+        const d = new Date(day + 'T00:00:00');
+        const total = data.monthRecs.filter(x => x.date === day && x.type === '支出').reduce((a, x) => a + x.amount, 0);
+        html += `<div class="day"><span>${d.getMonth() + 1}月${d.getDate()}日（${W[d.getDay()]}）</span><span>支出 ${yen(total)}</span></div>`;
+      }
+      html += `<div class="rec" data-i="${i}"><span>${esc(data.icons[r.cat] || '')} ${esc(r.cat)}／${esc(r.sub)}` +
+        `${r.memo ? ' <small>' + esc(r.memo) + '</small>' : ''}${r.src === '固定費' ? ' <small>(固定費)</small>' : ''}</span>` +
+        `<span>${r.type === '収入' ? '+' : ''}${yen(r.amount)}</span></div>`;
+    });
+    return html || '<small>まだありません</small>';
+  }
+
   function render() {
     const c = data.cats, s = data.summary, rv = data.review;
     chips($('types'), Object.keys(c), sel.type, v => { sel = { type: v, cat: '', sub: '' }; render(); });
-    chips($('cats'), Object.keys(c[sel.type] || {}), sel.cat, v => { sel.cat = v; sel.sub = (c[sel.type][v] || [])[0] || '-'; render(); });
+    tiles($('cats'), Object.keys(c[sel.type] || {}), sel.cat, v => { sel.cat = v; sel.sub = (c[sel.type][v] || [])[0] || '-'; render(); });
     chips($('subs'), sel.cat ? c[sel.type][sel.cat] : [], sel.sub, v => { sel.sub = v; render(); });
 
     // 支出ブレーキ：信号の色・マイナスは「○円オーバー」・ペースの目安
@@ -116,10 +154,7 @@
     $('pace').className = s.signal;
 
     // 今月の記録
-    $('recs').innerHTML = data.monthRecs.map((r, i) =>
-      `<div class="rec" data-i="${i}"><span>${r.date.slice(5)} ${esc(r.cat)}／${esc(r.sub)}${r.src === '固定費' ? ' <small>(固定費)</small>' : ''}</span>` +
-      `<span>${r.type === '収入' ? '+' : ''}${yen(r.amount)}</span></div>`
-    ).join('') || '<small>まだありません</small>';
+    $('recs').innerHTML = history();
     document.querySelectorAll('.rec').forEach(el => el.onclick = () => startEdit(data.monthRecs[el.dataset.i]));
 
     // 振り返り

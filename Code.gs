@@ -9,15 +9,16 @@ function setup() {
   const ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone(TZ);
   makeSheet_(ss, SH.REC, REC_HEAD, []);
-  makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳'], [
-    ['支出', '食費', '食料品'], ['支出', '食費', '外食'], ['支出', '食費', 'コンビニ'],
-    ['支出', '日用雑貨', '消耗品'], ['支出', '日用雑貨', 'その他'],
-    ['支出', '美容・衣服', '洋服'], ['支出', '美容・衣服', '美容院'],
-    ['支出', '医療・保険', '病院代'], ['支出', '医療・保険', '薬代'],
-    ['支出', '趣味・娯楽', '本・漫画'], ['支出', '趣味・娯楽', '外食・交際'],
-    ['支出', '交通', '電車・バス'], ['支出', '副業・勉強', '本'], ['支出', 'その他', 'その他'],
-    ['収入', '給与', '-'], ['収入', '臨時収入', '-'],
-    ['振替', '貯蓄・投資', '貯金'], ['振替', '貯蓄・投資', '投資信託'],
+  // アイコンは絵文字を1つ。同じカテゴリの行のうち、最初に書いたものを使う（空欄なら名前の1文字目）
+  makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳', 'アイコン'], [
+    ['支出', '食費', '食料品', '🍚'], ['支出', '食費', '外食', ''], ['支出', '食費', 'コンビニ', ''],
+    ['支出', '日用雑貨', '消耗品', '🧻'], ['支出', '日用雑貨', 'その他', ''],
+    ['支出', '美容・衣服', '洋服', '👕'], ['支出', '美容・衣服', '美容院', ''],
+    ['支出', '医療・保険', '病院代', '🏥'], ['支出', '医療・保険', '薬代', ''],
+    ['支出', '趣味・娯楽', '本・漫画', '🎮'], ['支出', '趣味・娯楽', '外食・交際', ''],
+    ['支出', '交通', '電車・バス', '🚃'], ['支出', '副業・勉強', '本', '📚'], ['支出', 'その他', 'その他', '📦'],
+    ['収入', '給与', '-', '💴'], ['収入', '臨時収入', '-', '🎁'],
+    ['振替', '貯蓄・投資', '貯金', '🐷'], ['振替', '貯蓄・投資', '投資信託', ''],
   ]);
   makeSheet_(ss, SH.FIX, ['名前', '種類', 'カテゴリ', '内訳', '金額', '有効(TRUE/FALSE)'], [
     ['家賃', '支出', '住まい', '家賃', 0, false],
@@ -66,9 +67,11 @@ function doGet() {
 // 画面の初期表示に必要なもの一式
 function getData() {
   const cats = {}; // { 支出: { 食費: [食料品, ...] }, ... }
-  readRows_(SH.CAT).forEach(([t, c, s]) => {
+  const icons = {}; // { 食費: '🍚', ... }
+  readRows_(SH.CAT).forEach(([t, c, s, ic]) => {
     if (!t || !c) return;
     ((cats[t] = cats[t] || {})[c] = cats[t][c] || []).push(String(s || '-'));
+    if (ic && !icons[c]) icons[c] = String(ic);
   });
   const recs = readRows_(SH.REC);
   const month = fmt_(new Date()).slice(0, 7);
@@ -78,7 +81,7 @@ function getData() {
     amount: Number(r[4]), memo: String(r[5]), src: r[6],
   })).filter(r => r.date.startsWith(month))
     .sort((a, b) => b.date.localeCompare(a.date) || b.row - a.row);
-  return { cats, summary: summary_(recs), monthRecs, review: review_(recs) };
+  return { cats, icons, summary: summary_(recs), monthRecs, review: review_(recs) };
 }
 
 // 入力のチェック。シートに書く6列（日付〜メモ）を返す
