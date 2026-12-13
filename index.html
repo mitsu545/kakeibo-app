@@ -4,49 +4,87 @@
 <base target="_top">
 <style>
   body { font-family: sans-serif; margin: 0; padding: 12px; background: #f5f5f7; color: #222; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; background: #ddd; border-radius: 10px; padding: 3px; margin-bottom: 10px; }
+  .tab { border: 0; background: none; padding: 8px; font-size: 15px; border-radius: 8px; color: #555; }
+  .tab.on { background: #fff; color: #222; font-weight: bold; }
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .card { background: #fff; border-radius: 12px; padding: 10px; text-align: center; }
-  .card small { color: #888; } .card b { display: block; font-size: 20px; margin-top: 4px; }
-  .minus { color: #d33; }
+  .card { background: #fff; border-radius: 12px; padding: 10px 4px; text-align: center; border-top: 5px solid #ccc; }
+  .card small { color: #888; } .card b { display: block; font-size: 18px; margin-top: 4px; }
+  .card b small { color: inherit; font-size: 12px; }
+  /* 信号の色：緑＝順調／黄＝予定より使いすぎ／赤＝予算オーバー */
+  .card.green { border-top-color: #2a7; } .card.yellow { border-top-color: #e9a800; } .card.red { border-top-color: #d33; }
+  #pace { text-align: center; font-size: 14px; margin-top: 6px; font-weight: bold; }
+  #pace.green { color: #2a7; } #pace.yellow { color: #b88400; } #pace.red { color: #d33; }
+  .minus { color: #d33; } .plus { color: #2a7; }
   .box { background: #fff; border-radius: 12px; padding: 12px; margin-top: 12px; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
   .chip { border: 1px solid #ccc; background: #fff; border-radius: 16px; padding: 6px 12px; font-size: 14px; }
   .chip.on { background: #2a7; color: #fff; border-color: #2a7; }
-  input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; border: 1px solid #ccc; border-radius: 8px; margin: 4px 0; }
+  input, select { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; border: 1px solid #ccc; border-radius: 8px; margin: 4px 0; background: #fff; }
   #amount { font-size: 28px; text-align: right; }
-  #save { width: 100%; font-size: 18px; padding: 12px; border: 0; border-radius: 10px; background: #2a7; color: #fff; margin-top: 8px; }
-  #save:disabled { background: #aaa; }
-  .rec { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #eee; font-size: 14px; }
-  #msg { text-align: center; color: #2a7; min-height: 1em; }
+  .main { width: 100%; font-size: 18px; padding: 12px; border: 0; border-radius: 10px; background: #2a7; color: #fff; margin-top: 8px; }
+  .main:disabled, .sub:disabled { opacity: .5; }
+  .sub { flex: 1; font-size: 15px; padding: 10px; border: 1px solid #ccc; border-radius: 10px; background: #fff; }
+  .sub.del { color: #d33; border-color: #d33; }
+  .rec { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 6px; }
+  th, td { padding: 6px 2px; border-bottom: 1px solid #eee; text-align: right; } th:first-child, td:first-child { text-align: left; }
+  th { color: #888; font-weight: normal; font-size: 12px; }
+  #msg { text-align: center; color: #2a7; min-height: 1em; margin-top: 8px; }
 </style>
 </head>
 <body>
-  <!-- 使えるお金 -->
+  <div class="tabs"><button class="tab on" data-tab="input">入力</button><button class="tab" data-tab="review">振り返り</button></div>
+
+  <!-- 使えるお金（支出ブレーキ） -->
   <div class="cards">
     <div class="card"><small>今日使える</small><b id="today">-</b></div>
     <div class="card"><small>今週使える</small><b id="week">-</b></div>
     <div class="card"><small>今月使える</small><b id="month">-</b></div>
   </div>
+  <div id="pace"></div>
+  <div id="msg"></div>
 
-  <!-- 入力 -->
-  <div class="box">
-    <div class="row" id="types"></div>
-    <input id="amount" type="number" inputmode="numeric" placeholder="0 円">
-    <div class="row" id="cats"></div>
-    <div class="row" id="subs"></div>
-    <input id="date" type="date">
-    <input id="memo" placeholder="メモ（なくてもOK）">
-    <button id="save">記録する</button>
-    <div id="msg"></div>
+  <div id="tab-input">
+    <!-- 入力 -->
+    <div class="box" id="input-box">
+      <div class="row" id="types"></div>
+      <input id="amount" type="number" inputmode="numeric" placeholder="0 円">
+      <div class="row" id="cats"></div>
+      <div class="row" id="subs"></div>
+      <input id="date" type="date">
+      <input id="memo" placeholder="メモ（なくてもOK）">
+      <button class="main" id="save">記録する</button>
+    </div>
+
+    <!-- 直す・消す（記録をタップすると出る） -->
+    <div class="box" id="edit" hidden>
+      <b>記録を直す</b>
+      <input id="e-date" type="date">
+      <select id="e-type"></select><select id="e-cat"></select><select id="e-sub"></select>
+      <input id="e-amount" type="number" inputmode="numeric">
+      <input id="e-memo" placeholder="メモ">
+      <button class="main" id="e-save">直す</button>
+      <div class="row"><button class="sub del" id="e-del">消す</button><button class="sub" id="e-cancel">やめる</button></div>
+    </div>
+
+    <div class="box"><b>今月の記録</b> <small>（タップで直す・消す）</small><div id="recs"></div></div>
   </div>
 
-  <!-- 最近の記録 -->
-  <div class="box"><b>最近の記録</b><div id="recent"></div></div>
+  <div id="tab-review" hidden>
+    <div class="box"><b>カテゴリ別の今月</b> <small>（固定費をふくむ）</small>
+      <table><thead><tr><th>カテゴリ</th><th>今月</th><th>先月の同じ日までと比べて</th></tr></thead><tbody id="bycat"></tbody></table>
+    </div>
+    <div class="box"><b>月ごとの合計</b>
+      <table><thead><tr><th>月</th><th>収入</th><th>支出</th><th>振替</th></tr></thead><tbody id="months"></tbody></table>
+    </div>
+  </div>
 
 <script>
-  let data, sel = { type: '支出', cat: '', sub: '' };
+  let data, sel = { type: '支出', cat: '', sub: '' }, editing = null;
   const $ = id => document.getElementById(id);
   const yen = n => (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString();
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // チップ（押せるボタン）を並べる
   function chips(el, items, cur, onPick) {
@@ -61,31 +99,99 @@
   }
 
   function render() {
-    const c = data.cats, s = data.summary;
+    const c = data.cats, s = data.summary, rv = data.review;
     chips($('types'), Object.keys(c), sel.type, v => { sel = { type: v, cat: '', sub: '' }; render(); });
     chips($('cats'), Object.keys(c[sel.type] || {}), sel.cat, v => { sel.cat = v; sel.sub = (c[sel.type][v] || [])[0] || '-'; render(); });
     chips($('subs'), sel.cat ? c[sel.type][sel.cat] : [], sel.sub, v => { sel.sub = v; render(); });
-    ['today', 'week', 'month'].forEach(k => { $(k).textContent = yen(s[k]); $(k).className = s[k] < 0 ? 'minus' : ''; });
-    $('recent').innerHTML = data.recent.map(r =>
-      `<div class="rec"><span>${r.date.slice(5)} ${r.cat}／${r.sub}</span><span>${r.type === '収入' ? '+' : ''}${yen(r.amount)}</span></div>`
+
+    // 支出ブレーキ：信号の色・マイナスは「○円オーバー」・ペースの目安
+    ['today', 'week', 'month'].forEach(k => {
+      const v = s[k];
+      $(k).innerHTML = v < 0 ? yen(-v) + '<small> オーバー</small>' : yen(v);
+      $(k).className = v < 0 ? 'minus' : '';
+      $(k).parentNode.className = 'card ' + s.signal;
+    });
+    const p = s.paceDiff;
+    $('pace').textContent = p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり';
+    $('pace').className = s.signal;
+
+    // 今月の記録
+    $('recs').innerHTML = data.monthRecs.map((r, i) =>
+      `<div class="rec" data-i="${i}"><span>${r.date.slice(5)} ${esc(r.cat)}／${esc(r.sub)}${r.src === '固定費' ? ' <small>(固定費)</small>' : ''}</span>` +
+      `<span>${r.type === '収入' ? '+' : ''}${yen(r.amount)}</span></div>`
     ).join('') || '<small>まだありません</small>';
+    document.querySelectorAll('.rec').forEach(el => el.onclick = () => startEdit(data.monthRecs[el.dataset.i]));
+
+    // 振り返り
+    const sign = d => (d > 0 ? '+' : d < 0 ? '−' : '±') + yen(Math.abs(d));
+    $('bycat').innerHTML = rv.byCat.map(x => { const d = x.now - x.last;
+      return `<tr><td>${esc(x.cat)}</td><td>${yen(x.now)}</td><td class="${d > 0 ? 'minus' : 'plus'}">${sign(d)}</td></tr>`;
+    }).join('') || '<tr><td colspan="3"><small>まだありません</small></td></tr>';
+    $('months').innerHTML = rv.months.map(m =>
+      `<tr><td>${m.ym}</td><td>${yen(m.income)}</td><td>${yen(m.expense)}</td><td>${yen(m.transfer)}</td></tr>`).join('');
   }
 
-  function load(d) { data = d; render(); }
-  function fail(e) { $('save').disabled = false; $('msg').style.color = '#d33'; $('msg').textContent = e.message; }
+  // ---- 直す・消す ----
+  // シートの「カテゴリ」に無い分類（固定費の分類など）でも選べるよう、今の値を足しておく
+  function opts(el, items, cur) {
+    if (cur && !items.includes(cur)) items = [cur, ...items];
+    el.innerHTML = items.map(v => `<option>${esc(v)}</option>`).join('');
+    el.value = cur || items[0] || '';
+  }
+  function editOpts(type, cat, sub) {
+    const c = data.cats;
+    opts($('e-type'), Object.keys(c), type);
+    opts($('e-cat'), Object.keys(c[$('e-type').value] || {}), cat);
+    opts($('e-sub'), ((c[$('e-type').value] || {})[$('e-cat').value] || ['-']).slice(), sub);
+  }
+  $('e-type').onchange = () => editOpts($('e-type').value, '', '');
+  $('e-cat').onchange = () => editOpts($('e-type').value, $('e-cat').value, '');
 
+  function startEdit(r) {
+    editing = r;
+    $('e-date').value = r.date; $('e-amount').value = r.amount; $('e-memo').value = r.memo;
+    editOpts(r.type, r.cat, r.sub);
+    $('input-box').hidden = true; $('edit').hidden = false; $('msg').textContent = '';
+    window.scrollTo(0, 0);
+  }
+  function endEdit() { editing = null; $('input-box').hidden = false; $('edit').hidden = true; }
+  $('e-cancel').onclick = endEdit;
+  $('e-save').onclick = () => call('updateRecord', {
+    row: editing.row, orig: editing, date: $('e-date').value, type: $('e-type').value,
+    cat: $('e-cat').value, sub: $('e-sub').value, amount: $('e-amount').value, memo: $('e-memo').value,
+  }, '直しました ✓', endEdit);
+  $('e-del').onclick = () => {
+    if (confirm('本当に消しますか？')) call('deleteRecord', { row: editing.row, orig: editing }, '消しました ✓', endEdit);
+  };
+
+  // ---- 入力 ----
   $('date').value = new Date().toLocaleDateString('sv-SE'); // yyyy-mm-dd（端末の日付）
   $('save').onclick = () => {
     if (!sel.cat) return fail({ message: '分類を選んでください' });
-    $('save').disabled = true; $('msg').textContent = '保存中…';
-    google.script.run.withSuccessHandler(d => {
-      load(d);
-      $('amount').value = ''; $('memo').value = '';
-      $('save').disabled = false; $('msg').style.color = '#2a7'; $('msg').textContent = '記録しました ✓';
-    }).withFailureHandler(fail).addRecord({
+    call('addRecord', {
       date: $('date').value, type: sel.type, cat: sel.cat, sub: sel.sub, amount: $('amount').value, memo: $('memo').value,
-    });
+    }, '記録しました ✓', () => { $('amount').value = ''; $('memo').value = ''; });
   };
+
+  // ---- タブ ----
+  document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+    $('tab-input').hidden = b.dataset.tab !== 'input';
+    $('tab-review').hidden = b.dataset.tab !== 'review';
+  });
+
+  // ---- サーバーとのやりとり ----
+  const btns = ['save', 'e-save', 'e-del'];
+  function busy(on) { btns.forEach(id => $(id).disabled = on); }
+  function load(d) { data = d; render(); }
+  function fail(e) { busy(false); $('msg').style.color = '#d33'; $('msg').textContent = e.message; }
+  function call(fn, arg, okMsg, after) {
+    busy(true); $('msg').style.color = '#888'; $('msg').textContent = '保存中…';
+    google.script.run.withSuccessHandler(d => {
+      load(d); after(); busy(false);
+      $('msg').style.color = '#2a7'; $('msg').textContent = okMsg;
+    }).withFailureHandler(fail)[fn](arg);
+  }
   google.script.run.withSuccessHandler(load).withFailureHandler(fail).getData();
 </script>
 </body>

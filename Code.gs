@@ -71,22 +71,59 @@ function getData() {
     ((cats[t] = cats[t] || {})[c] = cats[t][c] || []).push(String(s || '-'));
   });
   const recs = readRows_(SH.REC);
-  const recent = recs.slice(-10).reverse()
-    .map(r => ({ date: fmt_(r[0]), type: r[1], cat: r[2], sub: r[3], amount: Number(r[4]), memo: r[5] }));
-  return { cats, summary: summary_(recs), recent };
+  const month = fmt_(new Date()).slice(0, 7);
+  // 今月の記録（直す・消すのに使うので、シートの行番号もいっしょに渡す）
+  const monthRecs = recs.map((r, i) => ({
+    row: i + 2, date: fmt_(r[0]), type: r[1], cat: r[2], sub: String(r[3]),
+    amount: Number(r[4]), memo: String(r[5]), src: r[6],
+  })).filter(r => r.date.startsWith(month))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.row - a.row);
+  return { cats, summary: summary_(recs), monthRecs, review: review_(recs) };
+}
+
+// 入力のチェック。シートに書く6列（日付〜メモ）を返す
+function clean_(o) {
+  const amount = Math.round(Number(o.amount));
+  if (!o.date || !o.type || !o.cat || !(amount > 0)) throw new Error('日付・分類・金額を確認してください');
+  return [o.date, o.type, o.cat, o.sub || '-', amount, o.memo || ''];
 }
 
 // 1件追加して、最新のデータを返す
 function addRecord(o) {
-  const amount = Math.round(Number(o.amount));
-  if (!o.date || !o.type || !o.cat || !(amount > 0)) throw new Error('日付・分類・金額を確認してください');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000); // 同時に書き込んで行がずれるのを防ぐ
-  try {
-    SpreadsheetApp.getActive().getSheetByName(SH.REC)
-      .appendRow([o.date, o.type, o.cat, o.sub || '-', amount, o.memo || '', '手入力']);
-  } finally { lock.releaseLock(); }
+  const v = clean_(o);
+  withLock_(sh => sh.appendRow([...v, '手入力']));
   return getData();
+}
+
+// 1件直す（入力元の列はそのまま）
+function updateRecord(o) {
+  const v = clean_(o);
+  withLock_(sh => { checkRow_(sh, o); sh.getRange(o.row, 1, 1, v.length).setValues([v]); });
+  return getData();
+}
+
+// 1件消す
+function deleteRecord(o) {
+  withLock_(sh => { checkRow_(sh, o); sh.deleteRow(o.row); });
+  return getData();
+}
+
+// 同時に書き込んで行がずれるのを防ぐ
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try { fn(SpreadsheetApp.getActive().getSheetByName(SH.REC)); } finally { lock.releaseLock(); }
+}
+
+// 画面を開いたあとにシート側で行が足されたり消されたりすると、別の行を直してしまう。
+// そうならないよう、その行が画面で見ていた内容と同じかを確かめる
+function checkRow_(sh, o) {
+  const row = Number(o.row), x = o.orig || {};
+  const r = row >= 2 && row <= sh.getLastRow() ? sh.getRange(row, 1, 1, 5).getValues()[0] : null;
+  const key = a => a.join('|');
+  if (!r || key([fmt_(r[0]), r[1], r[2], String(r[3]), Number(r[4])]) !== key([x.date, x.type, x.cat, x.sub, x.amount])) {
+    throw new Error('シートの内容が変わっています。画面を開き直してください');
+  }
 }
 
 // ---------- 「使えるお金」の計算 ----------
@@ -113,12 +150,49 @@ function summary_(recs) {
     const left = budget - sum(mStart, dayBefore(from));
     return Math.floor(left / days(from, mEnd) * days(from, to) - sum(from, to));
   };
+  // ペースの目安 ＝ 予算 × 今日までの日数 ÷ 今月の日数（今日までに使ってよい金額）
+  const spentMonth = sum(mStart, mEnd);
+  const pace = Math.floor(budget * now.getDate() / mEnd.getDate());
   return {
     budget,
     month: canUse(mStart, mEnd),
     week: canUse(wStart, wEnd),
     today: canUse(now, now),
-    spentMonth: sum(mStart, mEnd),
+    spentMonth,
+    paceDiff: spentMonth - pace, // ＋なら使いすぎ
+    signal: spentMonth > budget ? 'red' : spentMonth > pace ? 'yellow' : 'green',
+  };
+}
+
+// ---------- 振り返り ----------
+// 支出は固定費もふくめる（お金の全体を見るため）
+function review_(recs) {
+  const today = fmt_(new Date()), t = new Date(today + 'T00:00:00');
+  const ym = today.slice(0, 7);
+  const lastYm = fmt_(new Date(t.getFullYear(), t.getMonth() - 1, 1)).slice(0, 7);
+  // 先月の「同じ日」。先月にその日がなければ先月の末日
+  const lastDay = Math.min(t.getDate(), new Date(t.getFullYear(), t.getMonth(), 0).getDate());
+  const lastEnd = lastYm + '-' + String(lastDay).padStart(2, '0');
+  const KEY = { 収入: 'income', 支出: 'expense', 振替: 'transfer' };
+  const cats = {}, monthly = {};
+
+  recs.forEach(r => {
+    const d = fmt_(r[0]), m = d.slice(0, 7), a = Number(r[4]) || 0, k = KEY[r[1]];
+    if (!k) return;
+    const mm = monthly[m] = monthly[m] || { income: 0, expense: 0, transfer: 0 };
+    mm[k] += a;
+    if (k !== 'expense') return;
+    const c = cats[r[2]] = cats[r[2]] || { cat: r[2], now: 0, last: 0 };
+    if (m === ym && d <= today) c.now += a;
+    if (m === lastYm && d <= lastEnd) c.last += a;
+  });
+
+  return {
+    byCat: Object.values(cats).filter(c => c.now || c.last).sort((a, b) => b.now - a.now),
+    months: [...Array(12)].map((_, i) => { // 直近12か月（新しい順）
+      const m = fmt_(new Date(t.getFullYear(), t.getMonth() - i, 1)).slice(0, 7);
+      return Object.assign({ ym: m, income: 0, expense: 0, transfer: 0 }, monthly[m]);
+    }),
   };
 }
 
