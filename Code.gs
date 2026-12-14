@@ -81,7 +81,15 @@ function getData() {
     amount: Number(r[4]), memo: String(r[5]), src: r[6],
   })).filter(r => r.date.startsWith(month))
     .sort((a, b) => b.date.localeCompare(a.date) || b.row - a.row);
-  return { cats, icons, summary: summary_(recs), monthRecs, review: review_(recs) };
+  // 最近使った分類（手入力の新しい順に、同じ分類は1回だけ・最大5件）
+  const seen = new Set(), recent = [];
+  for (let i = recs.length - 1; i >= 0 && recent.length < 5; i--) {
+    const r = recs[i], k = [r[1], r[2], r[3]].join('|');
+    if (r[6] !== '手入力' || seen.has(k)) continue;
+    seen.add(k);
+    recent.push({ type: r[1], cat: r[2], sub: String(r[3]), date: fmt_(r[0]) });
+  }
+  return { cats, icons, recent, summary: summary_(recs), monthRecs, review: review_(recs) };
 }
 
 // 入力のチェック。シートに書く6列（日付〜メモ）を返す
@@ -148,22 +156,26 @@ function summary_(recs) {
   const days = (a, b) => Math.round((b - a) / 86400000) + 1;
   const dayBefore = d => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
 
+  // 期間の「使った額」と「残り（使える額）」
   const canUse = (from, to) => {
     from = max(from, mStart); to = min(to, mEnd); // 月をまたぐ週は今月分だけ
-    const left = budget - sum(mStart, dayBefore(from));
-    return Math.floor(left / days(from, mEnd) * days(from, to) - sum(from, to));
+    const before = budget - sum(mStart, dayBefore(from));
+    const used = sum(from, to);
+    return { used, left: Math.floor(before / days(from, mEnd) * days(from, to) - used) };
   };
+  const m = canUse(mStart, mEnd), w = canUse(wStart, wEnd), t = canUse(now, now);
   // ペースの目安 ＝ 予算 × 今日までの日数 ÷ 今月の日数（今日までに使ってよい金額）
-  const spentMonth = sum(mStart, mEnd);
   const pace = Math.floor(budget * now.getDate() / mEnd.getDate());
+  const wFrom = max(wStart, mStart), wTo = min(wEnd, mEnd);
   return {
     budget,
-    month: canUse(mStart, mEnd),
-    week: canUse(wStart, wEnd),
-    today: canUse(now, now),
-    spentMonth,
-    paceDiff: spentMonth - pace, // ＋なら使いすぎ
-    signal: spentMonth > budget ? 'red' : spentMonth > pace ? 'yellow' : 'green',
+    month: m.left, week: w.left, today: t.left,
+    usedMonth: m.used, usedWeek: w.used, usedToday: t.used,
+    pace,
+    paceDiff: m.used - pace, // ＋なら使いすぎ
+    paceRateMonth: pace / (budget || 1),              // 棒の上の目安の位置（0〜1）
+    paceRateWeek: days(wFrom, now) / days(wFrom, wTo),
+    signal: m.used > budget ? 'red' : m.used > pace ? 'yellow' : 'green',
   };
 }
 
