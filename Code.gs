@@ -1,7 +1,8 @@
 // ===== 家計簿（スプシ＋GAS） =====
 // シート名と列の並び（AIで分析しやすいよう、1行=1件のシンプルな表）
 const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費', SET: '設定' };
-const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元'];
+const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元', '計上'];
+const ALLOC = ['一括', '月', '年']; // 計上のしかた（その日に全額／月で等分／年で等分）
 const TZ = 'Asia/Tokyo';
 
 // ---------- 初回だけ実行：シート作成＋月初トリガー登録 ----------
@@ -10,19 +11,10 @@ function setup() {
   ss.setSpreadsheetTimeZone(TZ);
   makeSheet_(ss, SH.REC, REC_HEAD, []);
   // アイコンは絵文字を1つ。同じカテゴリの行のうち、最初に書いたものを使う（空欄なら名前の1文字目）
-  makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳', 'アイコン'], [
-    ['支出', '食費', '食料品', '🍚'], ['支出', '食費', '外食', ''], ['支出', '食費', 'コンビニ', ''],
-    ['支出', '日用雑貨', '消耗品', '🧻'], ['支出', '日用雑貨', 'その他', ''],
-    ['支出', '美容・衣服', '洋服', '👕'], ['支出', '美容・衣服', '美容院', ''],
-    ['支出', '医療・保険', '病院代', '🏥'], ['支出', '医療・保険', '薬代', ''],
-    ['支出', '趣味・娯楽', '本・漫画', '🎮'], ['支出', '趣味・娯楽', '外食・交際', ''],
-    ['支出', '交通', '電車・バス', '🚃'], ['支出', '住まい', '家賃', '🏠'], ['支出', '通信', '携帯電話料金', '📱'], ['支出', '副業・勉強', '本', '📚'], ['支出', 'その他', 'その他', '📦'],
-    ['収入', '給与', '-', '💴'], ['収入', '臨時収入', '-', '🎁'],
-    ['振替', '貯蓄・投資', '貯金', '🐷'], ['振替', '貯蓄・投資', '投資信託', ''],
-  ]);
+  makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳', 'アイコン'], CAT_DEFAULT_);
   makeSheet_(ss, SH.FIX, ['名前', '種類', 'カテゴリ', '内訳', '金額', '有効(TRUE/FALSE)'], [
     ['家賃', '支出', '住まい', '家賃', 0, false],
-    ['携帯', '支出', '通信', '携帯電話料金', 0, false],
+    ['携帯', '支出', '通信', '携帯', 0, false],
   ]);
   makeSheet_(ss, SH.SET, ['項目', '値'], [['月の予算（固定費をのぞく）', 50000]]);
 
@@ -31,6 +23,31 @@ function setup() {
     ScriptApp.newTrigger('addFixedCosts').timeBased().onMonthDay(1).atHour(5).create();
   }
 }
+
+// カテゴリの初期値（Zaim の 1,520件を見て決めた・2026-12-16）
+const CAT_DEFAULT_ = [
+  ['支出', '食費', '食料品', '🍚'], ['支出', '食費', '朝ごはん', ''], ['支出', '食費', '昼ごはん', ''], ['支出', '食費', '晩ごはん', ''],
+  ['支出', 'コンビニ・おやつ', 'コンビニ', '🏪'], ['支出', 'コンビニ・おやつ', 'お菓子', ''], ['支出', 'コンビニ・おやつ', '飲み物', ''], ['支出', 'コンビニ・おやつ', 'カフェ', ''],
+  ['支出', '外食', 'ひとり外食', '🍽'], ['支出', '外食', '友人・交際', ''],
+  ['支出', 'パートナー', '外食', '💑'], ['支出', 'パートナー', 'プレゼント', ''], ['支出', 'パートナー', 'アプリ・会費', ''], ['支出', 'パートナー', 'その他', ''],
+  ['支出', '趣味・グッズ', 'キャラグッズ', '🎮'], ['支出', '趣味・グッズ', '本・漫画', ''], ['支出', '趣味・グッズ', '遊び・イベント', ''], ['支出', '趣味・グッズ', 'その他', ''],
+  ['支出', 'サブスク', '動画・音楽', '📺'], ['支出', 'サブスク', 'YouTube', ''], ['支出', 'サブスク', 'AI・仕事ツール', ''],
+  ['支出', '日用品', '消耗品', '🧻'], ['支出', '日用品', 'サプリ', ''], ['支出', '日用品', 'キッチン用品', ''],
+  ['支出', '美容・衣服', '洋服', '👕'], ['支出', '美容・衣服', '美容院・散髪', ''], ['支出', '美容・衣服', 'アクセサリー・小物', ''], ['支出', '美容・衣服', 'ジム', ''],
+  ['支出', '自己投資', '本・参考書', '📚'], ['支出', '自己投資', '講座・習い事', ''], ['支出', '自己投資', '仕事用品', ''],
+  ['支出', 'プレゼント', 'プレゼント', '🎁'], ['支出', 'プレゼント', '冠婚葬祭', ''],
+  ['支出', '医療', '病院代', '🏥'], ['支出', '医療', '薬代', ''],
+  ['支出', '旅行', '移動', '✈️'], ['支出', '旅行', '宿泊', ''], ['支出', '旅行', '食事', ''], ['支出', '旅行', 'おみやげ', ''], ['支出', '旅行', 'その他', ''],
+  ['支出', '家電・家具', '家電', '🛋'], ['支出', '家電・家具', '家具', ''],
+  ['支出', '交通', '電車・バス', '🚃'], ['支出', '交通', 'タクシー', ''],
+  ['支出', 'ふるさと納税', 'ふるさと納税', '🏛'],
+  ['支出', 'その他', 'その他', '📦'],
+  ['支出', '住まい', '家賃', '🏠'], ['支出', '住まい', '住宅保険', ''],
+  ['支出', '水道・光熱', '電気', '💡'], ['支出', '水道・光熱', 'ガス', ''], ['支出', '水道・光熱', '水道', ''],
+  ['支出', '通信', '携帯', '📱'], ['支出', '通信', 'ネット', ''],
+  ['収入', '給与', '-', '💴'], ['収入', '臨時収入', '臨時収入', '🎁'], ['収入', '臨時収入', '配当', ''],
+  ['振替', '貯蓄', '貯金', '🐷'], ['振替', '投資', '投資信託', '📈'],
+];
 
 function makeSheet_(ss, name, head, rows) {
   if (ss.getSheetByName(name)) return; // 既にあれば触らない
@@ -50,7 +67,7 @@ function addFixedCosts() {
     .filter(r => r[6] === '固定費' && fmt_(r[0]).startsWith(month)).map(r => r[5]));
   const add = readRows_(SH.FIX)
     .filter(r => r[0] && r[5] === true && !done.has(r[0]))
-    .map(r => [first, r[1], r[2], r[3], Number(r[4]), r[0], '固定費']);
+    .map(r => [first, r[1], r[2], r[3], Number(r[4]), r[0], '固定費', '一括']);
   if (add.length) {
     const sh = ss.getSheetByName(SH.REC);
     sh.getRange(sh.getLastRow() + 1, 1, add.length, REC_HEAD.length).setValues(add);
@@ -95,7 +112,7 @@ function getData() {
   // 今月の記録（直す・消すのに使うので、シートの行番号もいっしょに渡す）
   const monthRecs = recs.map((r, i) => ({
     row: i + 2, date: fmt_(r[0]), type: r[1], cat: r[2], sub: String(r[3]),
-    amount: Number(r[4]), memo: String(r[5]), src: r[6],
+    amount: Number(r[4]), memo: String(r[5]), src: r[6], alloc: alloc_(r),
   })).filter(r => r.date.startsWith(month))
     .sort((a, b) => b.date.localeCompare(a.date) || b.row - a.row);
   // 最近使った分類（手入力の新しい順に、同じ分類は1回だけ・最大5件）
@@ -110,7 +127,13 @@ function getData() {
   const fixed = readRows_(SH.FIX).map((r, i) => ({
     row: i + 2, name: String(r[0]), type: r[1], cat: r[2], sub: String(r[3] || '-'), amount: Number(r[4]) || 0, active: r[5] === true,
   })).filter(f => f.name);
-  return { cats, icons, recent, fixed, summary: summary_(recs), monthRecs, review: review_(recs) };
+  // 等分して計上中のもの（今月にかかっているもの）
+  const spread = recs.filter(r => r[1] === '支出' && alloc_(r) !== '一括').map(r => {
+    const d = fmt_(r[0]), n = alloc_(r) === '年' ? 12 : 1, s0 = new Date(d + 'T00:00:00');
+    return { date: d, cat: r[2], sub: String(r[3]), memo: String(r[5]), amount: Number(r[4]), alloc: alloc_(r),
+      from: d.slice(0, 7), to: ym_(new Date(s0.getFullYear(), s0.getMonth() + n - 1, 1)), perMonth: Math.round(Number(r[4]) / n) };
+  }).filter(x => x.from <= month && month <= x.to);
+  return { cats, icons, recent, fixed, spread, summary: summary_(recs), monthRecs, review: review_(recs) };
 }
 
 // 入力のチェック。シートに書く6列（日付〜メモ）を返す
@@ -119,18 +142,26 @@ function clean_(o) {
   if (!o.date || !o.type || !o.cat || !(amount > 0)) throw new Error('日付・分類・金額を確認してください');
   return [o.date, o.type, o.cat, o.sub || '-', amount, o.memo || ''];
 }
+// 計上のしかた（支出だけ選べる。それ以外はいつも一括）
+function cleanAlloc_(o) {
+  return o.type === '支出' && ALLOC.includes(o.alloc) ? o.alloc : '一括';
+}
 
 // 1件追加して、最新のデータを返す
 function addRecord(o) {
   const v = clean_(o);
-  withLock_(sh => sh.appendRow([...v, '手入力']));
+  withLock_(sh => sh.appendRow([...v, '手入力', cleanAlloc_(o)]));
   return getData();
 }
 
 // 1件直す（入力元の列はそのまま）
 function updateRecord(o) {
   const v = clean_(o);
-  withLock_(sh => { checkRow_(sh, o); sh.getRange(o.row, 1, 1, v.length).setValues([v]); });
+  withLock_(sh => {
+    checkRow_(sh, o);
+    sh.getRange(o.row, 1, 1, v.length).setValues([v]);
+    sh.getRange(o.row, 8).setValue(cleanAlloc_(o));
+  });
   return getData();
 }
 
@@ -144,7 +175,11 @@ function deleteRecord(o) {
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
-  try { fn(SpreadsheetApp.getActive().getSheetByName(SH.REC)); } finally { lock.releaseLock(); }
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(SH.REC);
+    if (sh.getRange(1, 8).getValue() !== '計上') sh.getRange(1, 8).setValue('計上').setFontWeight('bold'); // 前からあるシートにも列を足す
+    fn(sh);
+  } finally { lock.releaseLock(); }
 }
 
 // 画面を開いたあとにシート側で行が足されたり消されたりすると、別の行を直してしまう。
@@ -247,8 +282,8 @@ function summary_(recs) {
   const max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
 
   // 予算にふくめるのは「手入力の支出」だけ（固定費・収入・振替は除く）
-  const spent = recs.filter(r => r[1] === '支出' && r[6] !== '固定費')
-    .map(r => ({ d: fmt_(r[0]), a: Number(r[4]) || 0 }));
+  // 「月で等分」「年で等分」は、日ごとのかけらに分けてから数える
+  const spent = [].concat(...recs.filter(r => r[1] === '支出' && r[6] !== '固定費').map(pieces_));
   const sum = (from, to) => spent.filter(x => x.d >= fmt_(from) && x.d <= fmt_(to)).reduce((s, x) => s + x.a, 0);
   const days = (a, b) => Math.round((b - a) / 86400000) + 1;
   const dayBefore = d => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
@@ -258,7 +293,7 @@ function summary_(recs) {
     from = max(from, mStart); to = min(to, mEnd); // 月をまたぐ週は今月分だけ
     const before = budget - sum(mStart, dayBefore(from));
     const used = sum(from, to);
-    return { used, left: Math.floor(before / days(from, mEnd) * days(from, to) - used) };
+    return { used: Math.round(used), left: Math.floor(before / days(from, mEnd) * days(from, to) - used) };
   };
   const m = canUse(mStart, mEnd), w = canUse(wStart, wEnd), t = canUse(now, now);
   // ペースの目安 ＝ 予算 × 今日までの日数 ÷ 今月の日数（今日までに使ってよい金額）
@@ -289,26 +324,49 @@ function review_(recs) {
   const cats = {}, monthly = {};
 
   recs.forEach(r => {
-    const d = fmt_(r[0]), m = d.slice(0, 7), a = Number(r[4]) || 0, k = KEY[r[1]];
+    const k = KEY[r[1]];
     if (!k) return;
-    const mm = monthly[m] = monthly[m] || { income: 0, expense: 0, transfer: 0 };
-    mm[k] += a;
-    if (k !== 'expense') return;
-    const c = cats[r[2]] = cats[r[2]] || { cat: r[2], now: 0, last: 0 };
-    if (m === ym && d <= today) c.now += a;
-    if (m === lastYm && d <= lastEnd) c.last += a;
+    pieces_(r).forEach(({ d, a }) => { // 等分したものは、かけらごとに数える
+      const m = d.slice(0, 7);
+      const mm = monthly[m] = monthly[m] || { income: 0, expense: 0, transfer: 0 };
+      mm[k] += a;
+      if (k !== 'expense') return;
+      const c = cats[r[2]] = cats[r[2]] || { cat: r[2], now: 0, last: 0 };
+      if (m === ym && d <= today) c.now += a;
+      if (m === lastYm && d <= lastEnd) c.last += a;
+    });
   });
+  const round = o => { Object.keys(o).forEach(k => { if (typeof o[k] === 'number') o[k] = Math.round(o[k]); }); return o; };
 
   return {
-    byCat: Object.values(cats).filter(c => c.now || c.last).sort((a, b) => b.now - a.now),
+    byCat: Object.values(cats).map(round).filter(c => c.now || c.last).sort((a, b) => b.now - a.now),
     months: [...Array(12)].map((_, i) => { // 直近12か月（新しい順）
-      const m = fmt_(new Date(t.getFullYear(), t.getMonth() - i, 1)).slice(0, 7);
-      return Object.assign({ ym: m, income: 0, expense: 0, transfer: 0 }, monthly[m]);
+      const m = ym_(new Date(t.getFullYear(), t.getMonth() - i, 1));
+      return round(Object.assign({ ym: m, income: 0, expense: 0, transfer: 0 }, monthly[m]));
     }),
   };
 }
 
+// ---------- 計上のしかた ----------
+function alloc_(r) { return ALLOC.includes(r[7]) ? r[7] : '一括'; }
+
+// 1件を「日付と金額のかけら」に分ける
+//  一括：その日に全額／月：買った日〜月末で日割り／年：払った月から12か月、各月の中は日割り（最初の月は払った日〜月末）
+function pieces_(r) {
+  const d = fmt_(r[0]), a = Number(r[4]) || 0, how = r[1] === '支出' ? alloc_(r) : '一括';
+  if (how === '一括') return [{ d, a }];
+  const y = Number(d.slice(0, 4)), m0 = Number(d.slice(5, 7)) - 1, day0 = Number(d.slice(8, 10));
+  const months = how === '年' ? 12 : 1, out = [];
+  for (let i = 0; i < months; i++) {
+    const first = new Date(y, m0 + i, 1), last = new Date(y, m0 + i + 1, 0).getDate();
+    const from = i === 0 ? day0 : 1, n = last - from + 1;
+    for (let k = from; k <= last; k++) out.push({ d: ym_(first) + '-' + String(k).padStart(2, '0'), a: a / months / n });
+  }
+  return out;
+}
+
 // ---------- 小道具 ----------
+function ym_(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 function readRows_(name) {
   const sh = SpreadsheetApp.getActive().getSheetByName(name);
   if (!sh || sh.getLastRow() < 2) return [];

@@ -111,6 +111,7 @@
       <div class="h" style="margin-top:12px">カテゴリから選ぶ</div>
       <div class="grid" id="cats"></div>
       <div class="chips" id="subs"></div>
+      <div id="alloc-box"><div class="h" style="margin-top:6px">計上のしかた</div><div class="seg" id="alloc"></div></div>
       <input id="date" type="date">
       <input id="memo" placeholder="メモ（なくてもOK）">
       <button class="main" id="save">記録する</button>
@@ -126,6 +127,7 @@
         <input id="e-date" type="date">
         <select id="e-type"></select><select id="e-cat"></select><select id="e-sub"></select>
         <input id="e-amount" type="number" inputmode="numeric">
+        <select id="e-alloc"><option value="一括">その日に全額</option><option value="月">月で等分</option><option value="年">年で等分</option></select>
         <input id="e-memo" placeholder="メモ">
         <button class="main" id="e-save">直す</button>
         <div class="btns"><button class="subbtn del" id="e-del">消す</button><button class="subbtn" id="e-cancel">やめる</button></div>
@@ -144,7 +146,10 @@
         <div class="donut" id="donut"><span>支出<b id="donut-total"></b></span></div>
         <table><thead><tr><th>カテゴリ</th><th>今月</th><th>割合</th><th>先月同日比</th></tr></thead><tbody id="bycat"></tbody></table>
       </div>
-      <div class="card"><div class="h">月ごとの合計</div>
+      <div class="card"><div class="h">等分して計上中（今月にかかっているもの）</div>
+        <table><thead><tr><th>内容</th><th>期間</th><th>月あたり</th></tr></thead><tbody id="spread"></tbody></table>
+      </div>
+      <div class="card"><div class="h">月ごとの合計（等分したものは月ごとに分けて数える）</div>
         <table><thead><tr><th>月</th><th>収入</th><th>支出</th><th>振替</th></tr></thead><tbody id="months"></tbody></table>
       </div>
     </div>
@@ -212,7 +217,10 @@
 
 <script>
   const URL_KEY = 'kakeibo_gas_url';
-  let data, sel = { type: '支出', cat: '', sub: '' }, editing = null;
+  let data, sel = { type: '支出', cat: '', sub: '' }, editing = null, selAlloc = '一括';
+  const ALLOC = { 一括: 'その日に全額', 月: '月で等分', 年: '年で等分' };
+  // 履歴や一覧に出す「年で等分（月¥1,000）」のような説明
+  const allocText = r => r.alloc === '年' ? `年で等分（月${yen(Math.round(r.amount / 12))}）` : r.alloc === '月' ? '月で等分' : '';
   const $ = id => document.getElementById(id);
   const yen = n => (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString();
   const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -258,6 +266,11 @@
       `<button class="tile${k === sel.cat ? ' on' : ''}" data-v="${esc(k)}"><i class="ic">${icon(k)}</i>${esc(k)}</button>`).join('');
     $('cats').querySelectorAll('button').forEach(b => b.onclick = () => { sel.cat = b.dataset.v; sel.sub = (c[sel.type][sel.cat] || [])[0] || '-'; renderRecord(); });
 
+    // 計上のしかた（支出のときだけ選べる）
+    $('alloc-box').hidden = sel.type !== '支出';
+    $('alloc').innerHTML = Object.keys(ALLOC).map(k => `<button class="${k === selAlloc ? 'on' : ''}" data-v="${k}">${ALLOC[k]}</button>`).join('');
+    $('alloc').querySelectorAll('button').forEach(b => b.onclick = () => { selAlloc = b.dataset.v; renderRecord(); });
+
     const subs = sel.cat ? (c[sel.type][sel.cat] || [sel.sub]) : [];
     $('subs').innerHTML = subs.map(v => `<button class="chip${v === sel.sub ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
     $('subs').querySelectorAll('button').forEach(b => b.onclick = () => { sel.sub = b.dataset.v; renderRecord(); });
@@ -276,7 +289,7 @@
       return `<div class="day"><div class="d">${d.getMonth() + 1}/${d.getDate()}<small>${W[d.getDay()]}</small></div><div><div class="dh">${head}</div>` +
         days[day].map(i => { const r = data.monthRecs[i];
           return `<div class="rc" data-i="${i}"><i class="ic">${icon(r.cat)}</i><div>${esc(r.sub === '-' ? r.cat : r.sub)}` +
-            `<div class="t">${esc(r.cat)}${r.src === '固定費' ? '・固定費' : ''}${r.memo ? '・' + esc(r.memo) : ''}</div></div>` +
+            `<div class="t">${esc(r.cat)}${r.src === '固定費' ? '・固定費' : ''}${allocText(r) ? '・' + allocText(r) : ''}${r.memo ? '・' + esc(r.memo) : ''}</div></div>` +
             `<b class="${r.type === '収入' ? 'in' : r.type === '振替' ? 'tr' : ''}">${r.type === '収入' ? '+' : ''}${yen(r.amount)}</b></div>`;
         }).join('') + `</div></div>`;
     }).join('') || '<div class="note">まだありません</div>';
@@ -301,6 +314,11 @@
       return `<tr><td><i class="dot" style="background:${x.now > 0 ? COLORS[i] || '#8b919a' : 'transparent'}"></i>${esc(x.cat)}</td>` +
         `<td>${yen(x.now)}</td><td>${total ? (x.now / total * 100).toFixed(1) : '0.0'}%</td><td class="${d > 0 ? 'minus' : 'plus'}">${sign(d)}</td></tr>`;
     }).join('') || '<tr><td colspan="4">まだありません</td></tr>';
+    const per = x => x.alloc === '年' ? x.from.replace('-', '/') + '〜' + x.to.replace('-', '/') : x.date.slice(5).replace('-', '/') + '〜月末';
+    $('spread').innerHTML = data.spread.map(x =>
+      `<tr><td>${esc(x.sub === '-' ? x.cat : x.sub)}${x.memo ? '<br><small>' + esc(x.memo) + '</small>' : ''}<br><small>全額 ${yen(x.amount)}</small></td>` +
+      `<td>${per(x)}</td><td>${x.alloc === '年' ? yen(x.perMonth) : yen(x.amount)}</td></tr>`).join('')
+      || '<tr><td colspan="3"><small>ありません</small></td></tr>';
     $('months').innerHTML = rv.months.map(m =>
       `<tr><td>${m.ym}</td><td>${yen(m.income)}</td><td>${yen(m.expense)}</td><td>${yen(m.transfer)}</td></tr>`).join('');
   }
@@ -400,7 +418,7 @@
 
   function startEdit(r) {
     editing = r;
-    $('e-date').value = r.date; $('e-amount').value = r.amount; $('e-memo').value = r.memo;
+    $('e-date').value = r.date; $('e-amount').value = r.amount; $('e-memo').value = r.memo; $('e-alloc').value = r.alloc || '一括';
     selOpts('e-', r.type, r.cat, r.sub);
     $('edit').hidden = false; $('msg').textContent = '';
     window.scrollTo(0, 0);
@@ -409,7 +427,7 @@
   $('e-cancel').onclick = endEdit;
   $('e-save').onclick = () => call('updateRecord', {
     row: editing.row, orig: editing, date: $('e-date').value, type: $('e-type').value,
-    cat: $('e-cat').value, sub: $('e-sub').value, amount: $('e-amount').value, memo: $('e-memo').value,
+    cat: $('e-cat').value, sub: $('e-sub').value, amount: $('e-amount').value, memo: $('e-memo').value, alloc: $('e-alloc').value,
   }, '直しました ✓', endEdit);
   $('e-del').onclick = () => {
     if (confirm('本当に消しますか？')) call('deleteRecord', { row: editing.row, orig: editing }, '消しました ✓', endEdit);
@@ -420,8 +438,8 @@
   $('save').onclick = () => {
     if (!sel.cat) return fail({ message: '分類を選んでください' });
     call('addRecord', {
-      date: $('date').value, type: sel.type, cat: sel.cat, sub: sel.sub, amount: $('amount').value, memo: $('memo').value,
-    }, '記録しました ✓', () => { $('amount').value = ''; $('memo').value = ''; });
+      date: $('date').value, type: sel.type, cat: sel.cat, sub: sel.sub, amount: $('amount').value, memo: $('memo').value, alloc: selAlloc,
+    }, '記録しました ✓', () => { $('amount').value = ''; $('memo').value = ''; selAlloc = '一括'; renderRecord(); });
   };
 
   // ---- 下のタブ ----
