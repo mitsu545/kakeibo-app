@@ -22,8 +22,9 @@
 - 秘密情報（トークン・パスワード）の値をチャット・コミットに出さない
 
 ## このプロジェクト固有
-- 技術スタック：Google スプレッドシート ＋ Google Apps Script（ウェブアプリ）
-- 起動方法：Apps Script の「デプロイ → ウェブアプリ」で出たURLをスマホで開く（手順は README）
-- 公開先：自分だけ（ウェブアプリのアクセスは「自分のみ」）
-- 実行環境：スマホのブラウザ（ホーム画面に追加して使う）
+- 技術スタック：画面は GitHub Pages（`index.html`）＋ データは Google スプレッドシート「家計簿_DB」＋ Google Apps Script（受付係）。sleep-app と同じ形
+- 起動方法：https://mitsu545.github.io/kakeibo-app/ を iPhone の Safari で開き、ホーム画面に追加（手順は README）
+- 公開先：画面は公開（GitHub Pages）。GAS ウェブアプリは「全員」で、**GAS の URL が鍵**（合言葉なし・2026-12-16 決定）
+- GAS の URL はコードに書かない（アプリの「設定 → 接続」で入れて localStorage に保存）
+- 実行環境：iPhone の Safari（ホーム画面に追加して使う）
 - 仕様：`docs/spec.md`。仕様にない機能は足さない

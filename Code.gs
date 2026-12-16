@@ -57,11 +57,28 @@ function addFixedCosts() {
   }
 }
 
-// ---------- Webアプリ ----------
+// ---------- 受付係（GitHub Pages の画面からの注文を受ける） ----------
+// 画面は GitHub Pages に置き、ここはデータのやりとりだけをする。
+// ウェブアプリの URL が鍵になる（URL を人に見せない）。
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index')
-    .setTitle('家計簿')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  return json_({ ok: true, message: 'OK: 家計簿の受付係は動いています' });
+}
+
+// 本文は {"action": "addRecord", "arg": {...}} の形
+const API_ = { getData, addRecord, updateRecord, deleteRecord, saveCategory, deleteCategory, saveFixed, deleteFixed };
+function doPost(e) {
+  try {
+    const req = JSON.parse(e && e.postData ? e.postData.contents : '{}');
+    const fn = API_[req.action];
+    if (!fn) throw new Error('知らない注文です：' + req.action);
+    return json_({ ok: true, data: fn(req.arg || {}) });
+  } catch (err) {
+    return json_({ ok: false, error: err.message });
+  }
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
 // 画面の初期表示に必要なもの一式

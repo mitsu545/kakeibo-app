@@ -1,10 +1,17 @@
 <!DOCTYPE html>
 <html>
 <head>
-<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="家計簿">
+<meta name="theme-color" content="#111316">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>家計簿</title>
 <style>
   :root { --bg: #111316; --card: #1c1f24; --line: #2a2e35; --txt: #e8eaed; --sub: #8b919a; --acc: #4fb3d9; --g: #3fb67a; --y: #e0b03a; --r: #e5554f; }
-  body { margin: 0; background: var(--bg); color: var(--txt); font-family: -apple-system, "Hiragino Sans", sans-serif; padding-bottom: 90px; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font-family: -apple-system, "Hiragino Sans", sans-serif; padding-bottom: 90px; padding-top: env(safe-area-inset-top); }
   .top { padding: 16px; font-size: 17px; font-weight: 700; text-align: center; }
   .page { padding: 0 12px; }
   .card { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
@@ -66,7 +73,7 @@
   td, th { padding: 6px 2px; border-bottom: 1px solid var(--line); text-align: right; } th { color: var(--sub); font-weight: 400; font-size: 11px; }
   td:first-child, th:first-child { text-align: left; }
   /* 設定 */
-  .seg2 { margin-bottom: 10px; grid-template-columns: 1fr 1fr; }
+  .seg2 { margin-bottom: 10px; grid-template-columns: 1fr 1.4fr .8fr; }
   .item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--txt); text-align: left; font-size: 15px; }
   .item small { display: block; color: var(--sub); font-size: 12px; margin-top: 2px; }
   .item b { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; } .item b.off { color: var(--sub); text-decoration: line-through; }
@@ -147,7 +154,7 @@
   <section id="p-settings" hidden>
     <div class="top">設定</div>
     <div class="page">
-      <div class="seg seg2" id="s-seg"><button class="on" data-v="cat">カテゴリ</button><button data-v="fix">毎月の自動記録</button></div>
+      <div class="seg seg2" id="s-seg"><button class="on" data-v="cat">カテゴリ</button><button data-v="fix">毎月の自動記録</button><button data-v="conn">接続</button></div>
 
       <div id="s-cat">
         <div class="card" id="c-edit" hidden>
@@ -164,6 +171,15 @@
           <div class="seg" id="c-types"></div>
           <div id="c-list"></div>
           <button class="addbtn" id="c-add">＋ カテゴリを足す</button>
+        </div>
+      </div>
+
+      <div id="s-conn" hidden>
+        <div class="card">
+          <div class="h">GAS のウェブアプリ URL</div>
+          <input id="gas-url" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+          <div class="note" style="text-align:left">この URL が家計簿の鍵です。人に見せないでください（この画面のスクショも）。URL はこのスマホの中だけに保存します</div>
+          <button class="main" id="gas-save">保存してつなぐ</button>
         </div>
       </div>
 
@@ -195,6 +211,7 @@
   </nav>
 
 <script>
+  const URL_KEY = 'kakeibo_gas_url';
   let data, sel = { type: '支出', cat: '', sub: '' }, editing = null;
   const $ = id => document.getElementById(id);
   const yen = n => (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString();
@@ -348,8 +365,19 @@
   // 設定の中の切り替え（カテゴリ／毎月の自動記録）
   $('s-seg').querySelectorAll('button').forEach(b => b.onclick = () => {
     $('s-seg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-    $('s-cat').hidden = b.dataset.v !== 'cat'; $('s-fix').hidden = b.dataset.v !== 'fix';
+    ['cat', 'fix', 'conn'].forEach(v => $('s-' + v).hidden = b.dataset.v !== v);
   });
+  function openConn() { // 設定タブの「接続」を開く
+    document.querySelector('nav button[data-p=settings]').click();
+    $('s-seg').querySelector('button[data-v=conn]').click();
+  }
+  $('gas-url').value = localStorage.getItem(URL_KEY) || '';
+  $('gas-save').onclick = () => {
+    const u = $('gas-url').value.trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(u)) return fail({ message: 'URL は https://script.google.com/macros/s/…/exec の形です' });
+    localStorage.setItem(URL_KEY, u);
+    start();
+  };
 
   function render() { renderHome(); renderRecord(); renderHistory(); renderAnalysis(); renderSettings(); }
 
@@ -403,19 +431,45 @@
     $('msg').textContent = ''; window.scrollTo(0, 0);
   });
 
-  // ---- サーバーとのやりとり ----
-  const btns = ['save', 'e-save', 'e-del', 'c-save', 'c-del', 'f-save', 'f-del'];
+  // ---- サーバー（GAS）とのやりとり ----
+  // GAS の URL は「設定 → 接続」で入れて、このスマホの中（localStorage）だけに保存する
+  const btns = ['save', 'e-save', 'e-del', 'c-save', 'c-del', 'f-save', 'f-del', 'gas-save'];
   function busy(on) { btns.forEach(id => $(id).disabled = on); }
   function load(d) { data = d; render(); }
   function fail(e) { busy(false); $('msg').style.color = 'var(--r)'; $('msg').textContent = e.message; }
-  function call(fn, arg, okMsg, after) {
-    busy(true); $('msg').style.color = 'var(--sub)'; $('msg').textContent = '保存中…';
-    google.script.run.withSuccessHandler(d => {
-      load(d); after(); busy(false);
-      $('msg').style.color = 'var(--g)'; $('msg').textContent = okMsg;
-    }).withFailureHandler(fail)[fn](arg);
+
+  async function api(action, arg) {
+    const url = localStorage.getItem(URL_KEY);
+    if (!url) throw new Error('設定 →「接続」で GAS の URL を入れてください');
+    let res;
+    try {
+      res = await fetch(url, { // text/plain にすると、ブラウザの事前確認（CORS）が要らない
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, arg }), redirect: 'follow',
+      });
+    } catch (e) { throw new Error('通信できませんでした。電波か、設定の URL を確認してください'); }
+    if (!res.ok) throw new Error(`通信エラーです（${res.status}）`);
+    let json;
+    try { json = await res.json(); } catch (e) { throw new Error('返事を読めませんでした。設定の URL が正しいか確認してください'); }
+    if (!json.ok) throw new Error(json.error || 'エラーが起きました');
+    return json.data;
   }
-  google.script.run.withSuccessHandler(load).withFailureHandler(fail).getData();
+
+  async function call(fn, arg, okMsg, after) {
+    busy(true); $('msg').style.color = 'var(--sub)'; $('msg').textContent = '保存中…';
+    try {
+      load(await api(fn, arg)); after(); busy(false);
+      $('msg').style.color = 'var(--g)'; $('msg').textContent = okMsg;
+    } catch (e) { fail(e); }
+  }
+
+  async function start() {
+    if (!localStorage.getItem(URL_KEY)) { openConn(); return fail({ message: 'はじめに GAS の URL を入れてください' }); }
+    busy(true); $('msg').style.color = 'var(--sub)'; $('msg').textContent = '読み込み中…';
+    try { load(await api('getData', {})); busy(false); $('msg').textContent = ''; }
+    catch (e) { fail(e); }
+  }
+  start();
 </script>
 </body>
 </html>
