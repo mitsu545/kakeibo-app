@@ -16,7 +16,7 @@ function setup() {
     ['支出', '美容・衣服', '洋服', '👕'], ['支出', '美容・衣服', '美容院', ''],
     ['支出', '医療・保険', '病院代', '🏥'], ['支出', '医療・保険', '薬代', ''],
     ['支出', '趣味・娯楽', '本・漫画', '🎮'], ['支出', '趣味・娯楽', '外食・交際', ''],
-    ['支出', '交通', '電車・バス', '🚃'], ['支出', '副業・勉強', '本', '📚'], ['支出', 'その他', 'その他', '📦'],
+    ['支出', '交通', '電車・バス', '🚃'], ['支出', '住まい', '家賃', '🏠'], ['支出', '通信', '携帯電話料金', '📱'], ['支出', '副業・勉強', '本', '📚'], ['支出', 'その他', 'その他', '📦'],
     ['収入', '給与', '-', '💴'], ['収入', '臨時収入', '-', '🎁'],
     ['振替', '貯蓄・投資', '貯金', '🐷'], ['振替', '貯蓄・投資', '投資信託', ''],
   ]);
@@ -89,7 +89,11 @@ function getData() {
     seen.add(k);
     recent.push({ type: r[1], cat: r[2], sub: String(r[3]), date: fmt_(r[0]) });
   }
-  return { cats, icons, recent, summary: summary_(recs), monthRecs, review: review_(recs) };
+  // 毎月の自動記録（設定タブで直すので、行番号もいっしょに渡す）
+  const fixed = readRows_(SH.FIX).map((r, i) => ({
+    row: i + 2, name: String(r[0]), type: r[1], cat: r[2], sub: String(r[3] || '-'), amount: Number(r[4]) || 0, active: r[5] === true,
+  })).filter(f => f.name);
+  return { cats, icons, recent, fixed, summary: summary_(recs), monthRecs, review: review_(recs) };
 }
 
 // 入力のチェック。シートに書く6列（日付〜メモ）を返す
@@ -135,6 +139,82 @@ function checkRow_(sh, o) {
   if (!r || key([fmt_(r[0]), r[1], r[2], String(r[3]), Number(r[4])]) !== key([x.date, x.type, x.cat, x.sub, x.amount])) {
     throw new Error('シートの内容が変わっています。画面を開き直してください');
   }
+}
+
+// ---------- 設定タブ：カテゴリ ----------
+// o = { type, oldCat（新しく足すときは空）, cat, icon, subs: [内訳...] }
+// 名前を変えても過去の記録はそのまま（記録シートは触らない）
+function saveCategory(o) {
+  const cat = String(o.cat || '').trim();
+  const subs = (o.subs || []).map(x => String(x).trim()).filter(x => x);
+  if (!o.type || !cat) throw new Error('カテゴリ名を入れてください');
+  editCats_(rows => {
+    if (cat !== o.oldCat && rows.some(r => r[0] === o.type && r[1] === cat)) throw new Error('同じ名前のカテゴリがあります');
+    const add = (subs.length ? subs : ['-']).map((x, i) => [o.type, cat, x, i === 0 ? String(o.icon || '').trim() : '']);
+    const at = o.oldCat ? rows.findIndex(r => r[0] === o.type && r[1] === o.oldCat) : -1;
+    const rest = rows.filter(r => !(o.oldCat && r[0] === o.type && r[1] === o.oldCat));
+    if (at < 0) return rest.concat(add);   // 新しく足す → いちばん下へ
+    rest.splice(at, 0, ...add);            // 直す → 元の場所に入れなおす
+    return rest;
+  });
+  return getData();
+}
+
+function deleteCategory(o) {
+  editCats_(rows => {
+    const rest = rows.filter(r => !(r[0] === o.type && r[1] === o.cat));
+    if (!rest.some(r => r[0] === o.type)) throw new Error(o.type + 'のカテゴリは最後の1つなので消せません');
+    return rest;
+  });
+  return getData();
+}
+
+// カテゴリシートを読み、fn で作りなおした行で書きかえる
+function editCats_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(SH.CAT);
+    const rows = readRows_(SH.CAT).map(r => [r[0], r[1], String(r[2] || '-'), String(r[3] || '')]).filter(r => r[0] && r[1]);
+    const next = fn(rows);
+    sh.getRange(1, 4).setValue('アイコン'); // 古いシート（3列）にも列を足す
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).clearContent();
+    if (next.length) sh.getRange(2, 1, next.length, 4).setValues(next);
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- 設定タブ：毎月の自動記録（固定費） ----------
+// 変えた内容は来月1日の自動記録から効く
+function saveFixed(o) {
+  const name = String(o.name || '').trim(), amount = Math.round(Number(o.amount));
+  if (!name || !o.type || !o.cat || !(amount >= 0)) throw new Error('名前・分類・金額を確認してください');
+  if (o.active && !(amount > 0)) throw new Error('有効にするときは金額を入れてください');
+  const v = [name, o.type, o.cat, o.sub || '-', amount, !!o.active];
+  withFixLock_(sh => {
+    const rows = readRows_(SH.FIX);
+    if (rows.some((r, i) => String(r[0]) === name && i + 2 !== Number(o.row))) throw new Error('同じ名前の項目があります');
+    if (o.row) { checkFix_(sh, o); sh.getRange(o.row, 1, 1, v.length).setValues([v]); }
+    else sh.appendRow(v);
+  });
+  return getData();
+}
+
+function deleteFixed(o) {
+  withFixLock_(sh => { checkFix_(sh, o); sh.deleteRow(o.row); });
+  return getData();
+}
+
+function withFixLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try { fn(SpreadsheetApp.getActive().getSheetByName(SH.FIX)); } finally { lock.releaseLock(); }
+}
+
+// 画面を開いたあとにシート側で行がずれていないか、名前で確かめる
+function checkFix_(sh, o) {
+  const row = Number(o.row);
+  const ok = row >= 2 && row <= sh.getLastRow() && String(sh.getRange(row, 1).getValue()) === o.origName;
+  if (!ok) throw new Error('シートの内容が変わっています。画面を開き直してください');
 }
 
 // ---------- 「使えるお金」の計算 ----------

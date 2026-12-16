@@ -13,7 +13,7 @@
   .minus { color: var(--r); } .plus { color: var(--g); }
   button { font-family: inherit; }
   /* 下のタブバー */
-  .tabbar { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(4, 1fr); background: #16191d; border-top: 1px solid var(--line); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
+  .tabbar { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(5, 1fr); background: #16191d; border-top: 1px solid var(--line); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
   .tabbar button { background: none; border: 0; color: var(--sub); font-size: 11px; }
   .tabbar svg { display: block; margin: 0 auto 2px; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; }
   .tabbar .on { color: var(--acc); }
@@ -65,6 +65,14 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   td, th { padding: 6px 2px; border-bottom: 1px solid var(--line); text-align: right; } th { color: var(--sub); font-weight: 400; font-size: 11px; }
   td:first-child, th:first-child { text-align: left; }
+  /* 設定 */
+  .seg2 { margin-bottom: 10px; grid-template-columns: 1fr 1fr; }
+  .item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--txt); text-align: left; font-size: 15px; }
+  .item small { display: block; color: var(--sub); font-size: 12px; margin-top: 2px; }
+  .item b { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; } .item b.off { color: var(--sub); text-decoration: line-through; }
+  .addbtn { width: 100%; margin-top: 10px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; background: none; color: var(--acc); font-size: 15px; }
+  textarea { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; margin: 4px 0; background: #23272d; color: var(--txt); min-height: 90px; font-family: inherit; }
+  label.chk { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 8px 0; } label.chk input { width: auto; margin: 0; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
 </style>
 </head>
@@ -135,11 +143,55 @@
     </div>
   </section>
 
+  <!-- 設定（カテゴリ／毎月の自動記録） -->
+  <section id="p-settings" hidden>
+    <div class="top">設定</div>
+    <div class="page">
+      <div class="seg seg2" id="s-seg"><button class="on" data-v="cat">カテゴリ</button><button data-v="fix">毎月の自動記録</button></div>
+
+      <div id="s-cat">
+        <div class="card" id="c-edit" hidden>
+          <div class="h" id="c-edit-h">カテゴリを直す</div>
+          <input id="c-icon" placeholder="アイコン（絵文字を1つ・なくてもOK）">
+          <input id="c-name" placeholder="カテゴリ名">
+          <div class="h" style="margin-top:6px">内訳（1行に1つ）</div>
+          <textarea id="c-subs"></textarea>
+          <div class="note" style="text-align:left">名前を変えても、過去の記録はそのままです</div>
+          <button class="main" id="c-save">保存</button>
+          <div class="btns"><button class="subbtn del" id="c-del">消す</button><button class="subbtn" id="c-cancel">やめる</button></div>
+        </div>
+        <div class="card">
+          <div class="seg" id="c-types"></div>
+          <div id="c-list"></div>
+          <button class="addbtn" id="c-add">＋ カテゴリを足す</button>
+        </div>
+      </div>
+
+      <div id="s-fix" hidden>
+        <div class="card" id="f-edit" hidden>
+          <div class="h" id="f-edit-h">毎月の自動記録を直す</div>
+          <input id="f-name" placeholder="名前（例：家賃）">
+          <select id="f-type"></select><select id="f-cat"></select><select id="f-sub"></select>
+          <input id="f-amount" type="number" inputmode="numeric" placeholder="金額">
+          <label class="chk"><input type="checkbox" id="f-active">有効（毎月1日に記録する）</label>
+          <button class="main" id="f-save">保存</button>
+          <div class="btns"><button class="subbtn del" id="f-del">消す</button><button class="subbtn" id="f-cancel">やめる</button></div>
+        </div>
+        <div class="card">
+          <div class="h">毎月1日に自動で記録します（変更は来月から）</div>
+          <div id="f-list"></div>
+          <button class="addbtn" id="f-add">＋ 項目を足す</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <nav class="tabbar">
     <button data-p="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg>ホーム</button>
     <button data-p="record"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>記録</button>
     <button data-p="history"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg>履歴</button>
     <button data-p="analysis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v8h8"/></svg>分析</button>
+    <button data-p="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>設定</button>
   </nav>
 
 <script>
@@ -236,7 +288,70 @@
       `<tr><td>${m.ym}</td><td>${yen(m.income)}</td><td>${yen(m.expense)}</td><td>${yen(m.transfer)}</td></tr>`).join('');
   }
 
-  function render() { renderHome(); renderRecord(); renderHistory(); renderAnalysis(); }
+  // ---- 設定：カテゴリ ----
+  const TYPES = ['支出', '収入', '振替'];
+  let cType = '支出', cEditing = null, fEditing = null;
+  function renderSettings() {
+    $('c-types').innerHTML = TYPES.map(t => `<button class="${t === cType ? 'on' : ''}" data-v="${t}">${t}</button>`).join('');
+    $('c-types').querySelectorAll('button').forEach(b => b.onclick = () => { cType = b.dataset.v; cEnd(); renderSettings(); });
+    const cs = data.cats[cType] || {};
+    $('c-list').innerHTML = Object.keys(cs).map(k =>
+      `<button class="item" data-v="${esc(k)}"><i class="ic">${icon(k)}</i><span>${esc(k)}<small>${cs[k].map(esc).join('・')}</small></span></button>`).join('')
+      || '<div class="note">まだありません</div>';
+    $('c-list').querySelectorAll('.item').forEach(b => b.onclick = () => cStart(b.dataset.v));
+
+    // 毎月の自動記録
+    $('f-list').innerHTML = data.fixed.map((f, i) =>
+      `<button class="item" data-i="${i}"><i class="ic">${icon(f.cat)}</i><span>${esc(f.name)}<small>${esc(f.type)}・${esc(f.cat)}／${esc(f.sub)}</small></span>` +
+      `<b class="${f.active ? '' : 'off'}">${yen(f.amount)}</b></button>`).join('') || '<div class="note">まだありません</div>';
+    $('f-list').querySelectorAll('.item').forEach(b => b.onclick = () => fStart(data.fixed[b.dataset.i]));
+  }
+  function cStart(cat) { // cat が空なら新しく足す
+    cEditing = cat || '';
+    $('c-edit-h').textContent = cat ? 'カテゴリを直す' : `カテゴリを足す（${cType}）`;
+    $('c-icon').value = cat ? (data.icons[cat] || '') : '';
+    $('c-name').value = cat || '';
+    $('c-subs').value = cat ? data.cats[cType][cat].filter(x => x !== '-').join('\n') : '';
+    $('c-del').hidden = !cat; $('c-edit').hidden = false; $('msg').textContent = ''; window.scrollTo(0, 0);
+  }
+  function cEnd() { cEditing = null; $('c-edit').hidden = true; }
+  $('c-add').onclick = () => cStart('');
+  $('c-cancel').onclick = cEnd;
+  $('c-save').onclick = () => call('saveCategory', {
+    type: cType, oldCat: cEditing, cat: $('c-name').value, icon: $('c-icon').value, subs: $('c-subs').value.split('\n'),
+  }, '保存しました ✓', cEnd);
+  $('c-del').onclick = () => {
+    if (confirm(`「${cEditing}」を消しますか？（過去の記録はそのまま）`)) call('deleteCategory', { type: cType, cat: cEditing }, '消しました ✓', cEnd);
+  };
+
+  // ---- 設定：毎月の自動記録 ----
+  function fStart(f) { // f が空なら新しく足す
+    fEditing = f || null;
+    $('f-edit-h').textContent = f ? '毎月の自動記録を直す' : '毎月の自動記録を足す';
+    $('f-name').value = f ? f.name : ''; $('f-amount').value = f ? f.amount : ''; $('f-active').checked = f ? f.active : true;
+    selOpts('f-', f ? f.type : '支出', f ? f.cat : '', f ? f.sub : '');
+    $('f-del').hidden = !f; $('f-edit').hidden = false; $('msg').textContent = ''; window.scrollTo(0, 0);
+  }
+  function fEnd() { fEditing = null; $('f-edit').hidden = true; }
+  $('f-add').onclick = () => fStart(null);
+  $('f-cancel').onclick = fEnd;
+  $('f-save').onclick = () => call('saveFixed', {
+    row: fEditing && fEditing.row, origName: fEditing && fEditing.name, name: $('f-name').value, type: $('f-type').value,
+    cat: $('f-cat').value, sub: $('f-sub').value, amount: $('f-amount').value, active: $('f-active').checked,
+  }, '保存しました ✓（来月1日から）', fEnd);
+  $('f-del').onclick = () => {
+    if (confirm(`「${fEditing.name}」を消しますか？`)) call('deleteFixed', { row: fEditing.row, origName: fEditing.name }, '消しました ✓', fEnd);
+  };
+  $('f-type').onchange = () => selOpts('f-', $('f-type').value, '', '');
+  $('f-cat').onchange = () => selOpts('f-', $('f-type').value, $('f-cat').value, '');
+
+  // 設定の中の切り替え（カテゴリ／毎月の自動記録）
+  $('s-seg').querySelectorAll('button').forEach(b => b.onclick = () => {
+    $('s-seg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $('s-cat').hidden = b.dataset.v !== 'cat'; $('s-fix').hidden = b.dataset.v !== 'fix';
+  });
+
+  function render() { renderHome(); renderRecord(); renderHistory(); renderAnalysis(); renderSettings(); }
 
   // ---- 直す・消す ----
   // シートの「カテゴリ」に無い分類（固定費の分類など）でも選べるよう、今の値を足しておく
@@ -245,19 +360,20 @@
     el.innerHTML = items.map(v => `<option>${esc(v)}</option>`).join('');
     el.value = cur || items[0] || '';
   }
-  function editOpts(type, cat, sub) {
+  // 種類→カテゴリ→内訳のセレクト（p は 'e-'（履歴）か 'f-'（設定））
+  function selOpts(p, type, cat, sub) {
     const c = data.cats;
-    opts($('e-type'), Object.keys(c), type);
-    opts($('e-cat'), Object.keys(c[$('e-type').value] || {}), cat);
-    opts($('e-sub'), ((c[$('e-type').value] || {})[$('e-cat').value] || ['-']).slice(), sub);
+    opts($(p + 'type'), TYPES.filter(t => c[t]), type);
+    opts($(p + 'cat'), Object.keys(c[$(p + 'type').value] || {}), cat);
+    opts($(p + 'sub'), ((c[$(p + 'type').value] || {})[$(p + 'cat').value] || ['-']).slice(), sub);
   }
-  $('e-type').onchange = () => editOpts($('e-type').value, '', '');
-  $('e-cat').onchange = () => editOpts($('e-type').value, $('e-cat').value, '');
+  $('e-type').onchange = () => selOpts('e-', $('e-type').value, '', '');
+  $('e-cat').onchange = () => selOpts('e-', $('e-type').value, $('e-cat').value, '');
 
   function startEdit(r) {
     editing = r;
     $('e-date').value = r.date; $('e-amount').value = r.amount; $('e-memo').value = r.memo;
-    editOpts(r.type, r.cat, r.sub);
+    selOpts('e-', r.type, r.cat, r.sub);
     $('edit').hidden = false; $('msg').textContent = '';
     window.scrollTo(0, 0);
   }
@@ -283,12 +399,12 @@
   // ---- 下のタブ ----
   document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabbar button').forEach(x => x.classList.toggle('on', x === b));
-    ['home', 'record', 'history', 'analysis'].forEach(p => $('p-' + p).hidden = p !== b.dataset.p);
+    ['home', 'record', 'history', 'analysis', 'settings'].forEach(p => $('p-' + p).hidden = p !== b.dataset.p);
     $('msg').textContent = ''; window.scrollTo(0, 0);
   });
 
   // ---- サーバーとのやりとり ----
-  const btns = ['save', 'e-save', 'e-del'];
+  const btns = ['save', 'e-save', 'e-del', 'c-save', 'c-del', 'f-save', 'f-del'];
   function busy(on) { btns.forEach(id => $(id).disabled = on); }
   function load(d) { data = d; render(); }
   function fail(e) { busy(false); $('msg').style.color = 'var(--r)'; $('msg').textContent = e.message; }
