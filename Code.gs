@@ -9,15 +9,16 @@ function setup() {
   const ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone(TZ);
   makeSheet_(ss, SH.REC, REC_HEAD, []);
-  makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳'], [
-    ['支出', '食費', '食料品'], ['支出', '食費', '外食'], ['支出', '食費', 'コンビニ'],
-    ['支出', '日用雑貨', '消耗品'], ['支出', '日用雑貨', 'その他'],
-    ['支出', '美容・衣服', '洋服'], ['支出', '美容・衣服', '美容院'],
-    ['支出', '医療・保険', '病院代'], ['支出', '医療・保険', '薬代'],
-    ['支出', '趣味・娯楽', '本・漫画'], ['支出', '趣味・娯楽', '外食・交際'],
-    ['支出', '交通', '電車・バス'], ['支出', '副業・勉強', '本'], ['支出', 'その他', 'その他'],
-    ['収入', '給与', '-'], ['収入', '臨時収入', '-'],
-    ['振替', '貯蓄・投資', '貯金'], ['振替', '貯蓄・投資', '投資信託'],
+  // アイコンは絵文字を1つ。同じカテゴリの行のうち、最初に書いたものを使う（空欄なら名前の1文字目）
+  makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳', 'アイコン'], [
+    ['支出', '食費', '食料品', '🍚'], ['支出', '食費', '外食', ''], ['支出', '食費', 'コンビニ', ''],
+    ['支出', '日用雑貨', '消耗品', '🧻'], ['支出', '日用雑貨', 'その他', ''],
+    ['支出', '美容・衣服', '洋服', '👕'], ['支出', '美容・衣服', '美容院', ''],
+    ['支出', '医療・保険', '病院代', '🏥'], ['支出', '医療・保険', '薬代', ''],
+    ['支出', '趣味・娯楽', '本・漫画', '🎮'], ['支出', '趣味・娯楽', '外食・交際', ''],
+    ['支出', '交通', '電車・バス', '🚃'], ['支出', '住まい', '家賃', '🏠'], ['支出', '通信', '携帯電話料金', '📱'], ['支出', '副業・勉強', '本', '📚'], ['支出', 'その他', 'その他', '📦'],
+    ['収入', '給与', '-', '💴'], ['収入', '臨時収入', '-', '🎁'],
+    ['振替', '貯蓄・投資', '貯金', '🐷'], ['振替', '貯蓄・投資', '投資信託', ''],
   ]);
   makeSheet_(ss, SH.FIX, ['名前', '種類', 'カテゴリ', '内訳', '金額', '有効(TRUE/FALSE)'], [
     ['家賃', '支出', '住まい', '家賃', 0, false],
@@ -56,37 +57,181 @@ function addFixedCosts() {
   }
 }
 
-// ---------- Webアプリ ----------
+// ---------- 受付係（GitHub Pages の画面からの注文を受ける） ----------
+// 画面は GitHub Pages に置き、ここはデータのやりとりだけをする。
+// ウェブアプリの URL が鍵になる（URL を人に見せない）。
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index')
-    .setTitle('家計簿')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  return json_({ ok: true, message: 'OK: 家計簿の受付係は動いています' });
+}
+
+// 本文は {"action": "addRecord", "arg": {...}} の形
+const API_ = { getData, addRecord, updateRecord, deleteRecord, saveCategory, deleteCategory, saveFixed, deleteFixed };
+function doPost(e) {
+  try {
+    const req = JSON.parse(e && e.postData ? e.postData.contents : '{}');
+    const fn = API_[req.action];
+    if (!fn) throw new Error('知らない注文です：' + req.action);
+    return json_({ ok: true, data: fn(req.arg || {}) });
+  } catch (err) {
+    return json_({ ok: false, error: err.message });
+  }
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
 // 画面の初期表示に必要なもの一式
 function getData() {
   const cats = {}; // { 支出: { 食費: [食料品, ...] }, ... }
-  readRows_(SH.CAT).forEach(([t, c, s]) => {
+  const icons = {}; // { 食費: '🍚', ... }
+  readRows_(SH.CAT).forEach(([t, c, s, ic]) => {
     if (!t || !c) return;
     ((cats[t] = cats[t] || {})[c] = cats[t][c] || []).push(String(s || '-'));
+    if (ic && !icons[c]) icons[c] = String(ic);
   });
   const recs = readRows_(SH.REC);
-  const recent = recs.slice(-10).reverse()
-    .map(r => ({ date: fmt_(r[0]), type: r[1], cat: r[2], sub: r[3], amount: Number(r[4]), memo: r[5] }));
-  return { cats, summary: summary_(recs), recent };
+  const month = fmt_(new Date()).slice(0, 7);
+  // 今月の記録（直す・消すのに使うので、シートの行番号もいっしょに渡す）
+  const monthRecs = recs.map((r, i) => ({
+    row: i + 2, date: fmt_(r[0]), type: r[1], cat: r[2], sub: String(r[3]),
+    amount: Number(r[4]), memo: String(r[5]), src: r[6],
+  })).filter(r => r.date.startsWith(month))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.row - a.row);
+  // 最近使った分類（手入力の新しい順に、同じ分類は1回だけ・最大5件）
+  const seen = new Set(), recent = [];
+  for (let i = recs.length - 1; i >= 0 && recent.length < 5; i--) {
+    const r = recs[i], k = [r[1], r[2], r[3]].join('|');
+    if (r[6] !== '手入力' || seen.has(k)) continue;
+    seen.add(k);
+    recent.push({ type: r[1], cat: r[2], sub: String(r[3]), date: fmt_(r[0]) });
+  }
+  // 毎月の自動記録（設定タブで直すので、行番号もいっしょに渡す）
+  const fixed = readRows_(SH.FIX).map((r, i) => ({
+    row: i + 2, name: String(r[0]), type: r[1], cat: r[2], sub: String(r[3] || '-'), amount: Number(r[4]) || 0, active: r[5] === true,
+  })).filter(f => f.name);
+  return { cats, icons, recent, fixed, summary: summary_(recs), monthRecs, review: review_(recs) };
+}
+
+// 入力のチェック。シートに書く6列（日付〜メモ）を返す
+function clean_(o) {
+  const amount = Math.round(Number(o.amount));
+  if (!o.date || !o.type || !o.cat || !(amount > 0)) throw new Error('日付・分類・金額を確認してください');
+  return [o.date, o.type, o.cat, o.sub || '-', amount, o.memo || ''];
 }
 
 // 1件追加して、最新のデータを返す
 function addRecord(o) {
-  const amount = Math.round(Number(o.amount));
-  if (!o.date || !o.type || !o.cat || !(amount > 0)) throw new Error('日付・分類・金額を確認してください');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000); // 同時に書き込んで行がずれるのを防ぐ
-  try {
-    SpreadsheetApp.getActive().getSheetByName(SH.REC)
-      .appendRow([o.date, o.type, o.cat, o.sub || '-', amount, o.memo || '', '手入力']);
-  } finally { lock.releaseLock(); }
+  const v = clean_(o);
+  withLock_(sh => sh.appendRow([...v, '手入力']));
   return getData();
+}
+
+// 1件直す（入力元の列はそのまま）
+function updateRecord(o) {
+  const v = clean_(o);
+  withLock_(sh => { checkRow_(sh, o); sh.getRange(o.row, 1, 1, v.length).setValues([v]); });
+  return getData();
+}
+
+// 1件消す
+function deleteRecord(o) {
+  withLock_(sh => { checkRow_(sh, o); sh.deleteRow(o.row); });
+  return getData();
+}
+
+// 同時に書き込んで行がずれるのを防ぐ
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try { fn(SpreadsheetApp.getActive().getSheetByName(SH.REC)); } finally { lock.releaseLock(); }
+}
+
+// 画面を開いたあとにシート側で行が足されたり消されたりすると、別の行を直してしまう。
+// そうならないよう、その行が画面で見ていた内容と同じかを確かめる
+function checkRow_(sh, o) {
+  const row = Number(o.row), x = o.orig || {};
+  const r = row >= 2 && row <= sh.getLastRow() ? sh.getRange(row, 1, 1, 5).getValues()[0] : null;
+  const key = a => a.join('|');
+  if (!r || key([fmt_(r[0]), r[1], r[2], String(r[3]), Number(r[4])]) !== key([x.date, x.type, x.cat, x.sub, x.amount])) {
+    throw new Error('シートの内容が変わっています。画面を開き直してください');
+  }
+}
+
+// ---------- 設定タブ：カテゴリ ----------
+// o = { type, oldCat（新しく足すときは空）, cat, icon, subs: [内訳...] }
+// 名前を変えても過去の記録はそのまま（記録シートは触らない）
+function saveCategory(o) {
+  const cat = String(o.cat || '').trim();
+  const subs = (o.subs || []).map(x => String(x).trim()).filter(x => x);
+  if (!o.type || !cat) throw new Error('カテゴリ名を入れてください');
+  editCats_(rows => {
+    if (cat !== o.oldCat && rows.some(r => r[0] === o.type && r[1] === cat)) throw new Error('同じ名前のカテゴリがあります');
+    const add = (subs.length ? subs : ['-']).map((x, i) => [o.type, cat, x, i === 0 ? String(o.icon || '').trim() : '']);
+    const at = o.oldCat ? rows.findIndex(r => r[0] === o.type && r[1] === o.oldCat) : -1;
+    const rest = rows.filter(r => !(o.oldCat && r[0] === o.type && r[1] === o.oldCat));
+    if (at < 0) return rest.concat(add);   // 新しく足す → いちばん下へ
+    rest.splice(at, 0, ...add);            // 直す → 元の場所に入れなおす
+    return rest;
+  });
+  return getData();
+}
+
+function deleteCategory(o) {
+  editCats_(rows => {
+    const rest = rows.filter(r => !(r[0] === o.type && r[1] === o.cat));
+    if (!rest.some(r => r[0] === o.type)) throw new Error(o.type + 'のカテゴリは最後の1つなので消せません');
+    return rest;
+  });
+  return getData();
+}
+
+// カテゴリシートを読み、fn で作りなおした行で書きかえる
+function editCats_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(SH.CAT);
+    const rows = readRows_(SH.CAT).map(r => [r[0], r[1], String(r[2] || '-'), String(r[3] || '')]).filter(r => r[0] && r[1]);
+    const next = fn(rows);
+    sh.getRange(1, 4).setValue('アイコン'); // 古いシート（3列）にも列を足す
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).clearContent();
+    if (next.length) sh.getRange(2, 1, next.length, 4).setValues(next);
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- 設定タブ：毎月の自動記録（固定費） ----------
+// 変えた内容は来月1日の自動記録から効く
+function saveFixed(o) {
+  const name = String(o.name || '').trim(), amount = Math.round(Number(o.amount));
+  if (!name || !o.type || !o.cat || !(amount >= 0)) throw new Error('名前・分類・金額を確認してください');
+  if (o.active && !(amount > 0)) throw new Error('有効にするときは金額を入れてください');
+  const v = [name, o.type, o.cat, o.sub || '-', amount, !!o.active];
+  withFixLock_(sh => {
+    const rows = readRows_(SH.FIX);
+    if (rows.some((r, i) => String(r[0]) === name && i + 2 !== Number(o.row))) throw new Error('同じ名前の項目があります');
+    if (o.row) { checkFix_(sh, o); sh.getRange(o.row, 1, 1, v.length).setValues([v]); }
+    else sh.appendRow(v);
+  });
+  return getData();
+}
+
+function deleteFixed(o) {
+  withFixLock_(sh => { checkFix_(sh, o); sh.deleteRow(o.row); });
+  return getData();
+}
+
+function withFixLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try { fn(SpreadsheetApp.getActive().getSheetByName(SH.FIX)); } finally { lock.releaseLock(); }
+}
+
+// 画面を開いたあとにシート側で行がずれていないか、名前で確かめる
+function checkFix_(sh, o) {
+  const row = Number(o.row);
+  const ok = row >= 2 && row <= sh.getLastRow() && String(sh.getRange(row, 1).getValue()) === o.origName;
+  if (!ok) throw new Error('シートの内容が変わっています。画面を開き直してください');
 }
 
 // ---------- 「使えるお金」の計算 ----------
@@ -108,17 +253,58 @@ function summary_(recs) {
   const days = (a, b) => Math.round((b - a) / 86400000) + 1;
   const dayBefore = d => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
 
+  // 期間の「使った額」と「残り（使える額）」
   const canUse = (from, to) => {
     from = max(from, mStart); to = min(to, mEnd); // 月をまたぐ週は今月分だけ
-    const left = budget - sum(mStart, dayBefore(from));
-    return Math.floor(left / days(from, mEnd) * days(from, to) - sum(from, to));
+    const before = budget - sum(mStart, dayBefore(from));
+    const used = sum(from, to);
+    return { used, left: Math.floor(before / days(from, mEnd) * days(from, to) - used) };
   };
+  const m = canUse(mStart, mEnd), w = canUse(wStart, wEnd), t = canUse(now, now);
+  // ペースの目安 ＝ 予算 × 今日までの日数 ÷ 今月の日数（今日までに使ってよい金額）
+  const pace = Math.floor(budget * now.getDate() / mEnd.getDate());
+  const wFrom = max(wStart, mStart), wTo = min(wEnd, mEnd);
   return {
     budget,
-    month: canUse(mStart, mEnd),
-    week: canUse(wStart, wEnd),
-    today: canUse(now, now),
-    spentMonth: sum(mStart, mEnd),
+    month: m.left, week: w.left, today: t.left,
+    usedMonth: m.used, usedWeek: w.used, usedToday: t.used,
+    pace,
+    paceDiff: m.used - pace, // ＋なら使いすぎ
+    paceRateMonth: pace / (budget || 1),              // 棒の上の目安の位置（0〜1）
+    paceRateWeek: days(wFrom, now) / days(wFrom, wTo),
+    signal: m.used > budget ? 'red' : m.used > pace ? 'yellow' : 'green',
+  };
+}
+
+// ---------- 振り返り ----------
+// 支出は固定費もふくめる（お金の全体を見るため）
+function review_(recs) {
+  const today = fmt_(new Date()), t = new Date(today + 'T00:00:00');
+  const ym = today.slice(0, 7);
+  const lastYm = fmt_(new Date(t.getFullYear(), t.getMonth() - 1, 1)).slice(0, 7);
+  // 先月の「同じ日」。先月にその日がなければ先月の末日
+  const lastDay = Math.min(t.getDate(), new Date(t.getFullYear(), t.getMonth(), 0).getDate());
+  const lastEnd = lastYm + '-' + String(lastDay).padStart(2, '0');
+  const KEY = { 収入: 'income', 支出: 'expense', 振替: 'transfer' };
+  const cats = {}, monthly = {};
+
+  recs.forEach(r => {
+    const d = fmt_(r[0]), m = d.slice(0, 7), a = Number(r[4]) || 0, k = KEY[r[1]];
+    if (!k) return;
+    const mm = monthly[m] = monthly[m] || { income: 0, expense: 0, transfer: 0 };
+    mm[k] += a;
+    if (k !== 'expense') return;
+    const c = cats[r[2]] = cats[r[2]] || { cat: r[2], now: 0, last: 0 };
+    if (m === ym && d <= today) c.now += a;
+    if (m === lastYm && d <= lastEnd) c.last += a;
+  });
+
+  return {
+    byCat: Object.values(cats).filter(c => c.now || c.last).sort((a, b) => b.now - a.now),
+    months: [...Array(12)].map((_, i) => { // 直近12か月（新しい順）
+      const m = fmt_(new Date(t.getFullYear(), t.getMonth() - i, 1)).slice(0, 7);
+      return Object.assign({ ym: m, income: 0, expense: 0, transfer: 0 }, monthly[m]);
+    }),
   };
 }
 
