@@ -53,6 +53,8 @@
   .chip.on { color: var(--acc); border-color: var(--acc); font-weight: 700; }
   .main { width: 100%; font-size: 17px; font-weight: 700; padding: 12px; border: 0; border-radius: 10px; background: var(--acc); color: #071018; margin-top: 10px; }
   .main:disabled, .subbtn:disabled { opacity: .5; }
+  #cat-box { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  #cat-box summary { font-size: 15px; padding: 6px 0; cursor: pointer; }
   .btns { display: flex; gap: 6px; margin-top: 6px; }
   .subbtn { flex: 1; font-size: 15px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--txt); }
   .subbtn.del { color: var(--r); border-color: var(--r); }
@@ -106,15 +108,19 @@
     <div class="page"><div class="card">
       <div class="seg" id="types"></div>
       <input id="amount" type="number" inputmode="numeric" placeholder="¥ 0">
-      <div class="h" style="margin-top:10px">最近使った</div>
-      <div class="recent" id="recent"></div>
-      <div class="h" style="margin-top:12px">カテゴリから選ぶ</div>
-      <div class="grid" id="cats"></div>
-      <div class="chips" id="subs"></div>
       <div id="alloc-box"><div class="h" style="margin-top:6px">計上のしかた</div><div class="seg" id="alloc"></div></div>
       <input id="date" type="date">
       <input id="memo" placeholder="メモ（なくてもOK）">
       <button class="main" id="save">記録する</button>
+      <!-- カテゴリは一番下の開け閉めできる欄（金額と記録するをスクロールなしで見せるため） -->
+      <details id="cat-box">
+        <summary id="cat-sum"></summary>
+        <div class="h" style="margin-top:10px">最近使った</div>
+        <div class="recent" id="recent"></div>
+        <div class="h" style="margin-top:12px">カテゴリから選ぶ</div>
+        <div class="grid" id="cats"></div>
+        <div class="chips" id="subs"></div>
+      </details>
     </div></div>
   </section>
 
@@ -266,10 +272,13 @@
       `<button class="tile${k === sel.cat ? ' on' : ''}" data-v="${esc(k)}"><i class="ic">${icon(k)}</i>${esc(k)}</button>`).join('');
     $('cats').querySelectorAll('button').forEach(b => b.onclick = () => { sel.cat = b.dataset.v; sel.sub = (c[sel.type][sel.cat] || [])[0] || '-'; renderRecord(); });
 
-    // 計上のしかた（支出のときだけ選べる）
-    $('alloc-box').hidden = sel.type !== '支出';
+    // 計上のしかた（支出と振替のときだけ選べる）
+    $('alloc-box').hidden = !['支出', '振替'].includes(sel.type);
     $('alloc').innerHTML = Object.keys(ALLOC).map(k => `<button class="${k === selAlloc ? 'on' : ''}" data-v="${k}">${ALLOC[k]}</button>`).join('');
     $('alloc').querySelectorAll('button').forEach(b => b.onclick = () => { selAlloc = b.dataset.v; renderRecord(); });
+
+    // 開け閉め欄の見出しに、いま選んでいるカテゴリを出す
+    $('cat-sum').textContent = sel.cat ? `カテゴリ：${icon(sel.cat)} ${sel.cat}／${sel.sub}` : 'カテゴリ：未選択（タップで選ぶ）';
 
     const subs = sel.cat ? (c[sel.type][sel.cat] || [sel.sub]) : [];
     $('subs').innerHTML = subs.map(v => `<button class="chip${v === sel.sub ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
@@ -436,7 +445,7 @@
   // ---- 記録する ----
   $('date').value = new Date().toLocaleDateString('sv-SE'); // yyyy-mm-dd（端末の日付）
   $('save').onclick = () => {
-    if (!sel.cat) return fail({ message: '分類を選んでください' });
+    if (!sel.cat) { $('cat-box').open = true; return fail({ message: '分類を選んでください' }); }
     call('addRecord', {
       date: $('date').value, type: sel.type, cat: sel.cat, sub: sel.sub, amount: $('amount').value, memo: $('memo').value, alloc: selAlloc,
     }, '記録しました ✓', () => { $('amount').value = ''; $('memo').value = ''; selAlloc = '一括'; renderRecord(); });
