@@ -1,6 +1,7 @@
 // ===== 家計簿（スプシ＋GAS） =====
 // シート名と列の並び（AIで分析しやすいよう、1行=1件のシンプルな表）
 const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費', SET: '設定' };
+const SET_FIXED = '月の予算（固定費をのぞく）', SET_RATE = '予算の割合（先月の収入の%）';
 const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元', '計上'];
 const ALLOC = ['一括', '月', '年']; // 計上のしかた（その日に全額／月で等分／年で等分）
 const ALLOC_TYPES = ['支出', '振替']; // 計上のしかたを選べる種類（収入はいつも一括）
@@ -17,7 +18,10 @@ function setup() {
     ['家賃', '支出', '住まい', '家賃', 0, false],
     ['携帯', '支出', '通信', '携帯', 0, false],
   ]);
-  makeSheet_(ss, SH.SET, ['項目', '値'], [['月の予算（固定費をのぞく）', 50000]]);
+  makeSheet_(ss, SH.SET, ['項目', '値'], [
+    [SET_FIXED, 50000], // 先月の収入がないときに使う
+    [SET_RATE, ''],                          // 空欄なら上の決まった額を使う
+  ]);
 
   // 月初トリガー（重複登録しない）
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'addFixedCosts')) {
@@ -274,8 +278,8 @@ function checkFix_(sh, o) {
 // 考え方：期間のはじめ時点の残り予算を、月末までの日数で割って「1日あたり」を出し、
 //        期間の日数ぶんを掛ける。そこから期間中に使った分を引く。
 function summary_(recs) {
-  const budget = Number(readRows_(SH.SET)[0][1]) || 0;
   const now = new Date(fmt_(new Date()) + 'T00:00:00');
+  const budget = budget_(recs, now);
   const mStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const mEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   const wStart = new Date(now); wStart.setDate(now.getDate() - (now.getDay() + 6) % 7); // 月曜はじまり
@@ -310,6 +314,15 @@ function summary_(recs) {
     paceRateWeek: days(wFrom, now) / days(wFrom, wTo),
     signal: m.used > budget ? 'red' : m.used > pace ? 'yellow' : 'green',
   };
+}
+
+// 予算 ＝ 先月の収入 × 割合（設定シート）。先月の収入がない・割合が空欄なら、決まった額を使う
+function budget_(recs, now) {
+  const set = name => { const r = readRows_(SH.SET).find(x => String(x[0]) === name); return r ? Number(r[1]) || 0 : 0; };
+  const rate = set(SET_RATE);
+  const lastYm = ym_(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+  const income = recs.filter(r => r[1] === '収入' && fmt_(r[0]).slice(0, 7) === lastYm).reduce((s, r) => s + (Number(r[4]) || 0), 0);
+  return income > 0 && rate > 0 ? Math.floor(income * rate / 100) : set(SET_FIXED);
 }
 
 // ---------- 振り返り ----------
