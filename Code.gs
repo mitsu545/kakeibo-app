@@ -1,7 +1,6 @@
 // ===== 家計簿（スプシ＋GAS） =====
 // シート名と列の並び（AIで分析しやすいよう、1行=1件のシンプルな表）
-const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費', SET: '設定' };
-const SET_FIXED = '月の予算（固定費をのぞく）', SET_RATE = '予算の割合（先月の収入の%）';
+const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費' };
 const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元', '計上'];
 const ALLOC = ['一括', '月', '年']; // 計上のしかた（その日に全額／月で等分／年で等分）
 const ALLOC_TYPES = ['支出', '振替']; // 計上のしかたを選べる種類（収入はいつも一括）
@@ -17,10 +16,6 @@ function setup() {
   makeSheet_(ss, SH.FIX, ['名前', '種類', 'カテゴリ', '内訳', '金額', '有効(TRUE/FALSE)'], [
     ['家賃', '支出', '住まい', '家賃', 0, false],
     ['携帯', '支出', '通信', '携帯', 0, false],
-  ]);
-  makeSheet_(ss, SH.SET, ['項目', '値'], [
-    [SET_FIXED, 50000], // 先月の収入がないときに使う
-    [SET_RATE, ''],                          // 空欄なら上の決まった額を使う
   ]);
 
   // 月初トリガー（重複登録しない）
@@ -72,7 +67,7 @@ function addFixedCosts() {
     .filter(r => r[6] === '固定費' && fmt_(r[0]).startsWith(month)).map(r => r[5]));
   const add = readRows_(SH.FIX)
     .filter(r => r[0] && r[5] === true && !done.has(r[0]))
-    .map(r => [first, r[1], r[2], r[3], Number(r[4]), r[0], '固定費', '一括']);
+    .map(r => [first, r[1], r[2], r[3], Number(r[4]), r[0], '固定費', '月']); // 固定費は月で等分（1日〜月末で日割り）
   if (add.length) {
     const sh = ss.getSheetByName(SH.REC);
     sh.getRange(sh.getLastRow() + 1, 1, add.length, REC_HEAD.length).setValues(add);
@@ -286,9 +281,9 @@ function summary_(recs) {
   const wEnd = new Date(wStart); wEnd.setDate(wStart.getDate() + 6);
   const max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
 
-  // 予算にふくめるのは「手入力の支出」だけ（固定費・収入・振替は除く）
+  // 予算（先月の収入）とくらべるのは支出すべて（固定費もふくむ。収入・振替は除く）
   // 「月で等分」「年で等分」は、日ごとのかけらに分けてから数える
-  const spent = [].concat(...recs.filter(r => r[1] === '支出' && r[6] !== '固定費').map(pieces_));
+  const spent = [].concat(...recs.filter(r => r[1] === '支出').map(pieces_));
   const sum = (from, to) => spent.filter(x => x.d >= fmt_(from) && x.d <= fmt_(to)).reduce((s, x) => s + x.a, 0);
   const days = (a, b) => Math.round((b - a) / 86400000) + 1;
   const dayBefore = d => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
@@ -318,13 +313,10 @@ function summary_(recs) {
   };
 }
 
-// 予算 ＝ 先月の収入 × 割合（設定シート）。先月の収入がない・割合が空欄なら、決まった額を使う
+// 予算 ＝ 先月の収入（記録シートの「収入」の合計）。先月の収入がなければ 0
 function budget_(recs, now) {
-  const set = name => { const r = readRows_(SH.SET).find(x => String(x[0]) === name); return r ? Number(r[1]) || 0 : 0; };
-  const rate = set(SET_RATE);
   const lastYm = ym_(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-  const income = recs.filter(r => r[1] === '収入' && fmt_(r[0]).slice(0, 7) === lastYm).reduce((s, r) => s + (Number(r[4]) || 0), 0);
-  return income > 0 && rate > 0 ? Math.floor(income * rate / 100) : set(SET_FIXED);
+  return recs.filter(r => r[1] === '収入' && fmt_(r[0]).slice(0, 7) === lastYm).reduce((s, r) => s + (Number(r[4]) || 0), 0);
 }
 
 // ---------- 振り返り ----------

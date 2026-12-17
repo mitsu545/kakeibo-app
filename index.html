@@ -96,7 +96,7 @@
         <div class="h" id="budget-h">使ったお金</div>
         <div id="bars"></div>
         <div id="pace"></div>
-        <div class="note">白い線＝ペースの目安　棒の色＝信号（緑・黄・赤）</div>
+        <div class="note" id="legend">白い線＝ペースの目安　棒の色＝信号（緑・黄・赤）</div>
       </div>
       <div class="card"><div class="h">今月のお金の流れ</div><div class="kpi" id="flow"></div></div>
     </div>
@@ -237,7 +237,13 @@
   // ---- ホーム ----
   function renderHome() {
     const s = data.summary;
-    $('budget-h').textContent = `使ったお金（予算 ${yen(s.budget)}・固定費のぞく）`;
+    $('budget-h').textContent = `使ったお金（先月の収入 ${yen(s.budget)} に対して・固定費こみ）`;
+    $('legend').hidden = !s.budget;
+    if (!s.budget) { // 先月の収入がないと、くらべる相手がない
+      $('bars').innerHTML = `<div class="row"><div class="lab">今月</div><div class="amt"><b>${yen(s.usedMonth)}</b></div></div>`;
+      $('pace').textContent = '先月の収入の記録がないので、残りは出せません（来月から出ます）';
+      $('pace').style.color = 'var(--sub)';
+    } else {
     const row = (lab, used, left, rate, rsv = 0) => {
       const allow = used + rsv + Math.max(left, 0);
       const color = left < 0 ? 'red' : s.signal; // その期間がオーバーなら赤
@@ -250,8 +256,9 @@
     $('bars').innerHTML = row('今月', s.usedMonth, s.month, s.paceRateMonth, s.rsvMonth) +
       row('今週', s.usedWeek, s.week, s.paceRateWeek, s.rsvWeek) + row('今日', s.usedToday, s.today, null);
     const p = s.paceDiff;
-    $('pace').textContent = '● ' + (s.month < 0 ? `予約こみで今月の予算を ${yen(-s.month)} オーバー` : p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり') + `（目安 ${yen(s.pace)}）`;
+    $('pace').textContent = '● ' + (s.month < 0 ? `予約こみで先月の収入を ${yen(-s.month)} オーバー` : p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり') + `（目安 ${yen(s.pace)}）`;
     $('pace').style.color = `var(--${s.signal[0]})`;
+    }
     const m = data.review.months[0];
     $('flow').innerHTML = `<div><small>収入</small><b>${yen(m.income)}</b></div><div><small>支出（固定費こみ）</small><b>${yen(m.expense)}</b></div>` +
       `<div><small>振替（貯金・投資）</small><b>${yen(m.transfer)}</b></div>`;
