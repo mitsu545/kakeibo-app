@@ -3,6 +3,7 @@
 const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費', SET: '設定' };
 const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元', '計上'];
 const ALLOC = ['一括', '月', '年']; // 計上のしかた（その日に全額／月で等分／年で等分）
+const ALLOC_TYPES = ['支出', '振替']; // 計上のしかたを選べる種類（収入はいつも一括）
 const TZ = 'Asia/Tokyo';
 
 // ---------- 初回だけ実行：シート作成＋月初トリガー登録 ----------
@@ -128,7 +129,7 @@ function getData() {
     row: i + 2, name: String(r[0]), type: r[1], cat: r[2], sub: String(r[3] || '-'), amount: Number(r[4]) || 0, active: r[5] === true,
   })).filter(f => f.name);
   // 等分して計上中のもの（今月にかかっているもの）
-  const spread = recs.filter(r => r[1] === '支出' && alloc_(r) !== '一括').map(r => {
+  const spread = recs.filter(r => ALLOC_TYPES.includes(r[1]) && alloc_(r) !== '一括').map(r => {
     const d = fmt_(r[0]), n = alloc_(r) === '年' ? 12 : 1, s0 = new Date(d + 'T00:00:00');
     return { date: d, cat: r[2], sub: String(r[3]), memo: String(r[5]), amount: Number(r[4]), alloc: alloc_(r),
       from: d.slice(0, 7), to: ym_(new Date(s0.getFullYear(), s0.getMonth() + n - 1, 1)), perMonth: Math.round(Number(r[4]) / n) };
@@ -142,9 +143,9 @@ function clean_(o) {
   if (!o.date || !o.type || !o.cat || !(amount > 0)) throw new Error('日付・分類・金額を確認してください');
   return [o.date, o.type, o.cat, o.sub || '-', amount, o.memo || ''];
 }
-// 計上のしかた（支出だけ選べる。それ以外はいつも一括）
+// 計上のしかた（支出と振替だけ選べる。収入はいつも一括）
 function cleanAlloc_(o) {
-  return o.type === '支出' && ALLOC.includes(o.alloc) ? o.alloc : '一括';
+  return ALLOC_TYPES.includes(o.type) && ALLOC.includes(o.alloc) ? o.alloc : '一括';
 }
 
 // 1件追加して、最新のデータを返す
@@ -353,7 +354,7 @@ function alloc_(r) { return ALLOC.includes(r[7]) ? r[7] : '一括'; }
 // 1件を「日付と金額のかけら」に分ける
 //  一括：その日に全額／月：買った日〜月末で日割り／年：払った月から12か月、各月の中は日割り（最初の月は払った日〜月末）
 function pieces_(r) {
-  const d = fmt_(r[0]), a = Number(r[4]) || 0, how = r[1] === '支出' ? alloc_(r) : '一括';
+  const d = fmt_(r[0]), a = Number(r[4]) || 0, how = ALLOC_TYPES.includes(r[1]) ? alloc_(r) : '一括';
   if (how === '一括') return [{ d, a }];
   const y = Number(d.slice(0, 4)), m0 = Number(d.slice(5, 7)) - 1, day0 = Number(d.slice(8, 10));
   const months = how === '年' ? 12 : 1, out = [];

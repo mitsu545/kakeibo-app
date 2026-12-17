@@ -266,8 +266,8 @@
       `<button class="tile${k === sel.cat ? ' on' : ''}" data-v="${esc(k)}"><i class="ic">${icon(k)}</i>${esc(k)}</button>`).join('');
     $('cats').querySelectorAll('button').forEach(b => b.onclick = () => { sel.cat = b.dataset.v; sel.sub = (c[sel.type][sel.cat] || [])[0] || '-'; renderRecord(); });
 
-    // 計上のしかた（支出のときだけ選べる）
-    $('alloc-box').hidden = sel.type !== '支出';
+    // 計上のしかた（支出と振替のときだけ選べる）
+    $('alloc-box').hidden = !['支出', '振替'].includes(sel.type);
     $('alloc').innerHTML = Object.keys(ALLOC).map(k => `<button class="${k === selAlloc ? 'on' : ''}" data-v="${k}">${ALLOC[k]}</button>`).join('');
     $('alloc').querySelectorAll('button').forEach(b => b.onclick = () => { selAlloc = b.dataset.v; renderRecord(); });
 
