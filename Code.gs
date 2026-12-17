@@ -297,8 +297,9 @@ function summary_(recs) {
   const canUse = (from, to) => {
     from = max(from, mStart); to = min(to, mEnd); // 月をまたぐ週は今月分だけ
     const before = budget - sum(mStart, dayBefore(from));
-    const used = sum(from, to);
-    return { used: Math.round(used), left: Math.floor(before / days(from, mEnd) * days(from, to) - used) };
+    // 使った額は「今日まで」。等分の明日以降の分は「予約ずみ」として残りから先に引く
+    const used = sum(from, min(to, now)), rsv = to > now ? sum(new Date(now.getTime() + 86400000), to) : 0;
+    return { used: Math.round(used), rsv: Math.round(rsv), left: Math.floor(before / days(from, mEnd) * days(from, to) - used - rsv) };
   };
   const m = canUse(mStart, mEnd), w = canUse(wStart, wEnd), t = canUse(now, now);
   // ペースの目安 ＝ 予算 × 今日までの日数 ÷ 今月の日数（今日までに使ってよい金額）
@@ -308,11 +309,12 @@ function summary_(recs) {
     budget,
     month: m.left, week: w.left, today: t.left,
     usedMonth: m.used, usedWeek: w.used, usedToday: t.used,
+    rsvMonth: m.rsv, rsvWeek: w.rsv, // 等分の明日以降の分（予約ずみ）
     pace,
     paceDiff: m.used - pace, // ＋なら使いすぎ
     paceRateMonth: pace / (budget || 1),              // 棒の上の目安の位置（0〜1）
     paceRateWeek: days(wFrom, now) / days(wFrom, wTo),
-    signal: m.used > budget ? 'red' : m.used > pace ? 'yellow' : 'green',
+    signal: m.left < 0 ? 'red' : m.used > pace ? 'yellow' : 'green',
   };
 }
 

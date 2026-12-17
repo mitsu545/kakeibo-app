@@ -238,18 +238,19 @@
   function renderHome() {
     const s = data.summary;
     $('budget-h').textContent = `使ったお金（予算 ${yen(s.budget)}・固定費のぞく）`;
-    const row = (lab, used, left, rate) => {
-      const allow = used + Math.max(left, 0);
+    const row = (lab, used, left, rate, rsv = 0) => {
+      const allow = used + rsv + Math.max(left, 0);
       const color = left < 0 ? 'red' : s.signal; // その期間がオーバーなら赤
       return `<div class="row"><div class="lab">${lab}</div><div class="amt"><b>${yen(used)}</b>` +
         (left < 0 ? `<span class="minus">${yen(-left)} オーバー</span>` : `<span>残 ${yen(left)}</span>`) + `</div>` +
-        `<div class="bar"><i class="${color}" style="width:${allow ? Math.min(used / allow, 1) * 100 : 0}%"></i>` +
-        (rate == null ? '' : `<u style="left:${Math.min(rate, 1) * 100}%"></u>`) + `</div></div>`;
+        `<div class="bar"><i class="${color}" style="width:${allow ? Math.min((used + rsv) / allow, 1) * 100 : 0}%"></i>` +
+        (rate == null ? '' : `<u style="left:${Math.min(rate, 1) * 100}%"></u>`) + `</div>` +
+        (rsv ? `<div class="note" style="grid-column:2;text-align:left;margin:0">＋等分の予約 ${yen(rsv)}（明日以降の分。棒と残りにふくむ）</div>` : '') + `</div>`;
     };
-    $('bars').innerHTML = row('今月', s.usedMonth, s.month, s.paceRateMonth) +
-      row('今週', s.usedWeek, s.week, s.paceRateWeek) + row('今日', s.usedToday, s.today, null);
+    $('bars').innerHTML = row('今月', s.usedMonth, s.month, s.paceRateMonth, s.rsvMonth) +
+      row('今週', s.usedWeek, s.week, s.paceRateWeek, s.rsvWeek) + row('今日', s.usedToday, s.today, null);
     const p = s.paceDiff;
-    $('pace').textContent = '● ' + (p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり') + `（目安 ${yen(s.pace)}）`;
+    $('pace').textContent = '● ' + (s.month < 0 ? `予約こみで今月の予算を ${yen(-s.month)} オーバー` : p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり') + `（目安 ${yen(s.pace)}）`;
     $('pace').style.color = `var(--${s.signal[0]})`;
     const m = data.review.months[0];
     $('flow').innerHTML = `<div><small>収入</small><b>${yen(m.income)}</b></div><div><small>支出（固定費こみ）</small><b>${yen(m.expense)}</b></div>` +
