@@ -274,14 +274,14 @@ function checkFix_(sh, o) {
 //        期間の日数ぶんを掛ける。そこから期間中に使った分を引く。
 function summary_(recs) {
   const now = new Date(fmt_(new Date()) + 'T00:00:00');
-  const budget = budget_(recs, now);
+  const { income, transfer, budget } = budget_(recs, now);
   const mStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const mEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   const wStart = new Date(now); wStart.setDate(now.getDate() - (now.getDay() + 6) % 7); // 月曜はじまり
   const wEnd = new Date(wStart); wEnd.setDate(wStart.getDate() + 6);
   const max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
 
-  // 予算（先月の収入）とくらべるのは支出すべて（固定費もふくむ。収入・振替は除く）
+  // 予算（先月の収入 − 今月の振替）とくらべるのは支出すべて（固定費もふくむ）
   // 「月で等分」「年で等分」は、日ごとのかけらに分けてから数える
   const spent = [].concat(...recs.filter(r => r[1] === '支出').map(pieces_));
   const sum = (from, to) => spent.filter(x => x.d >= fmt_(from) && x.d <= fmt_(to)).reduce((s, x) => s + x.a, 0);
@@ -301,7 +301,7 @@ function summary_(recs) {
   const pace = Math.floor(budget * now.getDate() / mEnd.getDate());
   const wFrom = max(wStart, mStart), wTo = min(wEnd, mEnd);
   return {
-    budget,
+    budget, income, transfer, // 予算と、その内訳（先月の収入・今月の振替）
     month: m.left, week: w.left, today: t.left,
     usedMonth: m.used, usedWeek: w.used, usedToday: t.used,
     rsvMonth: m.rsv, rsvWeek: w.rsv, // 等分の明日以降の分（予約ずみ）
@@ -313,10 +313,14 @@ function summary_(recs) {
   };
 }
 
-// 予算 ＝ 先月の収入（記録シートの「収入」の合計）。先月の収入がなければ 0
+// 予算 ＝ 先月の収入 − 今月の振替（貯金・投資は先に取り分ける）。先月の収入がなければ 0
 function budget_(recs, now) {
   const lastYm = ym_(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-  return recs.filter(r => r[1] === '収入' && fmt_(r[0]).slice(0, 7) === lastYm).reduce((s, r) => s + (Number(r[4]) || 0), 0);
+  const income = recs.filter(r => r[1] === '収入' && fmt_(r[0]).slice(0, 7) === lastYm).reduce((s, r) => s + (Number(r[4]) || 0), 0);
+  // 振替も「月で等分」「年で等分」があるので、かけらに分けて今月の分だけ足す
+  const transfer = Math.round([].concat(...recs.filter(r => r[1] === '振替').map(pieces_))
+    .filter(x => x.d.slice(0, 7) === ym_(now)).reduce((s, x) => s + x.a, 0));
+  return { income, transfer, budget: income ? income - transfer : 0 };
 }
 
 // ---------- 振り返り ----------

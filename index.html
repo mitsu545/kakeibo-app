@@ -237,9 +237,11 @@
   // ---- ホーム ----
   function renderHome() {
     const s = data.summary;
-    $('budget-h').textContent = `使ったお金（先月の収入 ${yen(s.budget)} に対して・固定費こみ）`;
-    $('legend').hidden = !s.budget;
-    if (!s.budget) { // 先月の収入がないと、くらべる相手がない
+    const income = s.income ?? s.budget; // GAS が古いままなら、予算＝先月の収入
+    $('budget-h').textContent = !income ? '使ったお金（固定費こみ）' :
+      `使ったお金（固定費こみ）／予算 ${yen(s.budget)} ＝ 先月の収入` + (s.transfer ? ` ${yen(income)} − 今月の振替 ${yen(s.transfer)}` : '');
+    $('legend').hidden = !income;
+    if (!income) { // 先月の収入がないと、くらべる相手がない
       $('bars').innerHTML = `<div class="row"><div class="lab">今月</div><div class="amt"><b>${yen(s.usedMonth)}</b></div></div>`;
       $('pace').textContent = '先月の収入の記録がないので、残りは出せません（来月から出ます）';
       $('pace').style.color = 'var(--sub)';
@@ -256,7 +258,7 @@
     $('bars').innerHTML = row('今月', s.usedMonth, s.month, s.paceRateMonth, s.rsvMonth) +
       row('今週', s.usedWeek, s.week, s.paceRateWeek, s.rsvWeek) + row('今日', s.usedToday, s.today, null);
     const p = s.paceDiff;
-    $('pace').textContent = '● ' + (s.month < 0 ? `予約こみで先月の収入を ${yen(-s.month)} オーバー` : p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり') + `（目安 ${yen(s.pace)}）`;
+    $('pace').textContent = '● ' + (s.month < 0 ? `予約こみで予算を ${yen(-s.month)} オーバー` : p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり') + `（目安 ${yen(s.pace)}）`;
     $('pace').style.color = `var(--${s.signal[0]})`;
     }
     const m = data.review.months[0];
