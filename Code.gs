@@ -1,27 +1,29 @@
 // ===== 家計簿（スプシ＋GAS） =====
 // シート名と列の並び（AIで分析しやすいよう、1行=1件のシンプルな表）
 const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費' };
+const KARI = '（仮）'; // メールがまだ届いていない固定費のメモに付ける印
 const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元', '計上'];
 const ALLOC = ['一括', '月', '年']; // 計上のしかた（その日に全額／月で等分／年で等分）
 const ALLOC_TYPES = ['支出', '振替']; // 計上のしかたを選べる種類（収入はいつも一括）
 const TZ = 'Asia/Tokyo';
 
-// ---------- 初回だけ実行：シート作成＋月初トリガー登録 ----------
+// ---------- 初回と、メール連携を足したときに実行：シート作成＋トリガー登録（何回実行してもよい） ----------
 function setup() {
   const ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone(TZ);
   makeSheet_(ss, SH.REC, REC_HEAD, []);
   // アイコンは絵文字を1つ。同じカテゴリの行のうち、最初に書いたものを使う（空欄なら名前の1文字目）
   makeSheet_(ss, SH.CAT, ['種類', 'カテゴリ', '内訳', 'アイコン'], CAT_DEFAULT_);
-  makeSheet_(ss, SH.FIX, ['名前', '種類', 'カテゴリ', '内訳', '金額', '有効(TRUE/FALSE)'], [
-    ['家賃', '支出', '住まい', '家賃', 0, false],
-    ['携帯', '支出', '通信', '携帯', 0, false],
+  makeSheet_(ss, SH.FIX, ['名前', '種類', 'カテゴリ', '内訳', '金額', '有効(TRUE/FALSE)', 'カードの利用先', '割る数', '何か月ごと', '開始月'], [
+    ['家賃', '支出', '住まい', '家賃', 0, false, '', '', '', ''],
+    ['携帯', '支出', '通信', '携帯', 0, false, '', '', '', ''],
   ]);
 
-  // 月初トリガー（重複登録しない）
-  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'addFixedCosts')) {
-    ScriptApp.newTrigger('addFixedCosts').timeBased().onMonthDay(1).atHour(5).create();
-  }
+  // トリガー（重複登録しない）：毎月1日5時に固定費を記録、毎日7時に（仮）を直す
+  const has = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  if (!has.includes('addFixedCosts')) ScriptApp.newTrigger('addFixedCosts').timeBased().onMonthDay(1).atHour(5).create();
+  if (!has.includes('fixBills')) ScriptApp.newTrigger('fixBills').timeBased().everyDays(1).atHour(7).create();
+  addFixed_(true); // 月の途中で始めたときも、今月のメール連携分を入れる
 }
 
 // カテゴリの初期値（Zaim の 1,520件を見て決めた・2026-12-16）
@@ -58,21 +60,82 @@ function makeSheet_(ss, name, head, rows) {
 }
 
 // ---------- 月初に固定費をまとめて記録（同じ月に2回入らない） ----------
-function addFixedCosts() {
-  const ss = SpreadsheetApp.getActive();
+function addFixedCosts() { addFixed_(false); }
+
+// 「固定費」シートの G〜J 列は、光熱費のように毎月金額が変わるもの用（空欄ならふつうの固定費）
+//  G：カードの利用先（この文字で始まる請求を探す）／H：割る数／I：何か月ごとの請求か／J：開始月（空欄ならいつでも）
+function addFixed_(onlyMail) {
   const month = fmt_(new Date()).slice(0, 7);
-  const first = month + '-01';
-  // 今月すでに入っている固定費の名前（メモ列に名前を入れている）
-  const done = new Set(readRows_(SH.REC)
-    .filter(r => r[6] === '固定費' && fmt_(r[0]).startsWith(month)).map(r => r[5]));
-  const add = readRows_(SH.FIX)
-    .filter(r => r[0] && r[5] === true && !done.has(r[0]))
-    .map(r => [first, r[1], r[2], r[3], Number(r[4]), r[0], '固定費', '月']); // 固定費は月で等分（1日〜月末で日割り）
-  if (add.length) {
-    const sh = ss.getSheetByName(SH.REC);
-    sh.getRange(sh.getLastRow() + 1, 1, add.length, REC_HEAD.length).setValues(add);
-  }
+  const rows = readRows_(SH.FIX).map((r, i) => ({ r, row: i + 2 }))
+    .filter(({ r }) => r[0] && r[5] === true && (!onlyMail || r[6]) && (!r[9] || fmt_(r[9]).slice(0, 7) <= month));
+  // メールが読めなくても、ほかの固定費は必ず記録する（前回の額を（仮）で入れる）
+  let bills = [];
+  try { if (rows.some(({ r }) => r[6])) bills = readBills_(); } catch (e) { console.error('メールを読めませんでした：' + e.message); }
+  withLock_(sh => {
+    // 今月すでに入っている固定費の名前（メモ列に名前を入れている）
+    const done = new Set(readRows_(SH.REC)
+      .filter(r => r[6] === '固定費' && fmt_(r[0]).startsWith(month)).map(r => String(r[5]).replace(KARI, '')));
+    const add = rows.filter(({ r }) => !done.has(String(r[0]))).map(({ r, row }) => {
+      const a = r[6] ? billAmount_(bills, r, month) : null;
+      if (a) setFixAmount_(row, a); // 次に（仮）で入れるときの額になる
+      return [month + '-01', r[1], r[2], r[3], a || Number(r[4]), r[0] + (r[6] && !a ? KARI : ''), '固定費', '月']; // 固定費は月で等分（1日〜月末で日割り）
+    }).filter(v => v[4] > 0);
+    if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, REC_HEAD.length).setValues(add);
+  });
 }
+
+// ---------- 毎日：メールが届いたら（仮）を正しい額に直す ----------
+function fixBills() {
+  const month = fmt_(new Date()).slice(0, 7);
+  const isKari = (rec, r) => rec[6] === '固定費' && fmt_(rec[0]).startsWith(month) && rec[5] === r[0] + KARI
+    && Number(rec[4]) === Number(r[4]); // 金額がちがうときは手で直したものなので、さわらない
+  const waiting = recs => readRows_(SH.FIX).map((r, i) => ({ r, row: i + 2, at: r[6] ? recs.findIndex(rec => isKari(rec, r)) : -1 })).filter(x => x.at >= 0);
+  if (!waiting(readRows_(SH.REC)).length) return; // （仮）がなければメールは読まない
+  const bills = readBills_();
+  withLock_(sh => waiting(readRows_(SH.REC)).forEach(({ r, row, at }) => {
+    const a = billAmount_(bills, r, month);
+    if (!a) return;
+    sh.getRange(at + 2, 5, 1, 2).setValues([[a, r[0]]]);
+    setFixAmount_(row, a);
+  }));
+}
+
+function setFixAmount_(row, a) { SpreadsheetApp.getActive().getSheetByName(SH.FIX).getRange(row, 5).setValue(a); }
+
+// 今月に入れる額。先月まで（2か月ごとの請求なら先月と先々月）の、いちばん新しい請求 ÷ 割る数。まだなければ null
+function billAmount_(bills, r, month) {
+  const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7)) - 1;
+  const from = ym_(new Date(y, m - (Number(r[8]) || 1), 1)), key = norm_(r[6]);
+  const hit = bills.filter(b => b.shop.startsWith(key) && b.date.slice(0, 7) >= from && b.date.slice(0, 7) < month)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  return hit ? Math.floor(hit.amount / (Number(r[7]) || 1)) : null;
+}
+
+// 楽天カードの「カード利用のお知らせ」（確定版）から、日付・利用先・金額を読む。
+// Gmail は読むだけの許可（gmail.readonly）で使う
+function readBills_() {
+  const out = [];
+  let pageToken;
+  do {
+    const res = Gmail.Users.Messages.list('me', { q: 'from:info@mail.rakuten-card.co.jp subject:カード利用のお知らせ -subject:速報版 newer_than:100d', maxResults: 100, pageToken });
+    (res.messages || []).forEach(({ id }) => out.push(...parseBills_(mailText_(Gmail.Users.Messages.get('me', id).payload))));
+    pageToken = res.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+function parseBills_(text) {
+  const re = /■利用日:\s*(\d{4})\/(\d{2})\/(\d{2})\s*■利用先:([^\r\n]*)[\s\S]*?■利用金額:\s*([\d,]+)\s*円/g;
+  return [...text.matchAll(re)].map(x => ({ date: [x[1], x[2], x[3]].join('-'), shop: norm_(x[4]), amount: Number(x[5].replace(/,/g, '')) }));
+}
+// メールの中から文字だけの本文を取り出す
+function mailText_(part) {
+  if (part.mimeType === 'text/plain' && part.body && part.body.data) {
+    const d = part.body.data;
+    return Utilities.newBlob(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d).getDataAsString('UTF-8');
+  }
+  return (part.parts || []).map(mailText_).join('\n');
+}
+function norm_(s) { return String(s).normalize('NFKC').replace(/\s/g, ''); } // 半角カナと全角カナを同じに見る
 
 // ---------- 受付係（GitHub Pages の画面からの注文を受ける） ----------
 // 画面は GitHub Pages に置き、ここはデータのやりとりだけをする。
