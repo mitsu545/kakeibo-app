@@ -222,7 +222,8 @@
   </nav>
 
 <script>
-  const URL_KEY = 'kakeibo_gas_url';
+  const URL_KEY = 'kakeibo_gas_url', CACHE_KEY = 'kakeibo_last_data'; // 前回の内容（開いたらすぐ出すため、このスマホの中に取っておく）
+  let stale = false; // 前回の内容を表示しているあいだ true
   let data, sel = { type: '支出', cat: '', sub: '' }, editing = null, selAlloc = '一括';
   const ALLOC = { 一括: 'その日に全額', 月: '月で等分', 年: '年で等分' };
   // 履歴や一覧に出す「年で等分（月¥1,000）」のような説明
@@ -412,6 +413,7 @@
   $('gas-save').onclick = () => {
     const u = $('gas-url').value.trim();
     if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(u)) return fail({ message: 'URL は https://script.google.com/macros/s/…/exec の形です' });
+    if (u !== localStorage.getItem(URL_KEY)) localStorage.removeItem(CACHE_KEY); // 別の家計簿の内容を出さない
     localStorage.setItem(URL_KEY, u);
     start();
   };
@@ -465,14 +467,25 @@
   document.querySelectorAll('.tabbar button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabbar button').forEach(x => x.classList.toggle('on', x === b));
     ['home', 'record', 'history', 'analysis', 'settings'].forEach(p => $('p-' + p).hidden = p !== b.dataset.p);
-    $('msg').textContent = ''; window.scrollTo(0, 0);
+    if (!stale) $('msg').textContent = ''; // 前回の内容のあいだは、お知らせを消さない
+    window.scrollTo(0, 0);
   });
 
   // ---- サーバー（GAS）とのやりとり ----
   // GAS の URL は「設定 → 接続」で入れて、このスマホの中（localStorage）だけに保存する
   const btns = ['save', 'e-save', 'e-del', 'c-save', 'c-del', 'f-save', 'f-del', 'gas-save'];
   function busy(on) { btns.forEach(id => $(id).disabled = on); }
-  function load(d) { data = d; render(); }
+  function load(d) {
+    data = d; stale = false; render();
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); } catch (e) { localStorage.removeItem(CACHE_KEY); } // 取っておけなくても動く
+  }
+  // 前回の内容があれば先に出す（こわれていたら捨てて、ふつうに読み込む）
+  function showCache() {
+    try {
+      const d = JSON.parse(localStorage.getItem(CACHE_KEY));
+      if (d) { data = d; render(); stale = true; }
+    } catch (e) { localStorage.removeItem(CACHE_KEY); }
+  }
   function fail(e) { busy(false); $('msg').style.color = 'var(--r)'; $('msg').textContent = e.message; }
 
   async function api(action, arg) {
@@ -502,9 +515,10 @@
 
   async function start() {
     if (!localStorage.getItem(URL_KEY)) { openConn(); return fail({ message: 'はじめに GAS の URL を入れてください' }); }
-    busy(true); $('msg').style.color = 'var(--sub)'; $('msg').textContent = '読み込み中…';
+    showCache();
+    busy(true); $('msg').style.color = 'var(--sub)'; $('msg').textContent = stale ? '前回の内容を表示中・更新しています…' : '読み込み中…';
     try { load(await api('getData', {})); busy(false); $('msg').textContent = ''; }
-    catch (e) { fail(e); }
+    catch (e) { fail(stale ? { message: e.message + '（前回の内容を表示中）' } : e); }
   }
   start();
 </script>
