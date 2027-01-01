@@ -347,7 +347,10 @@ function summary_(recs) {
   // 予算（先月の収入 − 今月の振替）とくらべるのは支出すべて（固定費もふくむ）
   // 「月で等分」「年で等分」は、日ごとのかけらに分けてから数える
   const spent = [].concat(...recs.filter(r => r[1] === '支出').map(pieces_));
-  const sum = (from, to) => spent.filter(x => x.d >= fmt_(from) && x.d <= fmt_(to)).reduce((s, x) => s + x.a, 0);
+  const sum = (from, to) => {
+    const f = fmt_(from), t = fmt_(to); // 日付の変換は遅いので、かけらごとにせず1回だけ
+    return spent.filter(x => x.d >= f && x.d <= t).reduce((s, x) => s + x.a, 0);
+  };
   const days = (a, b) => Math.round((b - a) / 86400000) + 1;
   const dayBefore = d => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
 
