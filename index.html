@@ -32,6 +32,9 @@
   .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
   .bar u { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; }
   .green { background: var(--g); } .yellow { background: var(--y); } .red { background: var(--r); }
+  .lim { padding: 10px 0; border-bottom: 1px solid var(--line); } .lim:last-child { border: 0; }
+  .lim .amt b { font-size: 15px; } .lim .amt span { font-size: 15px; } .lim .amt span:not(.minus) { color: var(--txt); } .lim .bar { margin: 8px 0 6px; }
+  .lim small { display: block; text-align: right; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
   #pace { font-size: 13px; margin-top: 8px; text-align: center; }
   .note { font-size: 11px; color: var(--sub); text-align: center; margin-top: 4px; }
   .kpi { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; } .kpi small { color: var(--sub); font-size: 11px; } .kpi b { display: block; font-size: 16px; margin-top: 2px; }
@@ -75,7 +78,7 @@
   td, th { padding: 6px 2px; border-bottom: 1px solid var(--line); text-align: right; } th { color: var(--sub); font-weight: 400; font-size: 11px; }
   td:first-child, th:first-child { text-align: left; }
   /* 設定 */
-  .seg2 { margin-bottom: 10px; grid-template-columns: 1fr 1.4fr .8fr; }
+  .seg2 { margin-bottom: 10px; grid-template-columns: 1fr 1.7fr .7fr .7fr; }
   .item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--txt); text-align: left; font-size: 15px; }
   .item small { display: block; color: var(--sub); font-size: 12px; margin-top: 2px; }
   .item b { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; } .item b.off { color: var(--sub); text-decoration: line-through; }
@@ -98,6 +101,7 @@
         <div id="pace"></div>
         <div class="note" id="legend">白い線＝ペースの目安　棒の色＝信号（緑・黄・赤）</div>
       </div>
+      <div class="card" id="limits-card" hidden><div class="h">上限</div><div id="limits"></div></div>
       <div class="card"><div class="h">今月のお金の流れ</div><div class="kpi" id="flow"></div></div>
     </div>
   </section>
@@ -165,7 +169,7 @@
   <section id="p-settings" hidden>
     <div class="top">設定</div>
     <div class="page">
-      <div class="seg seg2" id="s-seg"><button class="on" data-v="cat">カテゴリ</button><button data-v="fix">毎月の自動記録</button><button data-v="conn">接続</button></div>
+      <div class="seg seg2" id="s-seg"><button class="on" data-v="cat">カテゴリ</button><button data-v="fix">毎月の自動記録</button><button data-v="lim">上限</button><button data-v="conn">接続</button></div>
 
       <div id="s-cat">
         <div class="card" id="c-edit" hidden>
@@ -182,6 +186,23 @@
           <div class="seg" id="c-types"></div>
           <div id="c-list"></div>
           <button class="addbtn" id="c-add">＋ カテゴリを足す</button>
+        </div>
+      </div>
+
+      <div id="s-lim" hidden>
+        <div class="card" id="l-edit" hidden>
+          <div class="h" id="l-edit-h">上限を直す</div>
+          <select id="l-cat"></select>
+          <select id="l-per"><option value="月">月の上限（毎月1日に0円に戻る）</option><option value="年">年の上限（1月1日に0円に戻る）</option></select>
+          <input id="l-amount" type="number" inputmode="numeric" placeholder="上限の金額">
+          <input id="l-label" placeholder="ホームに出す名前（なくてもOK）">
+          <button class="main" id="l-save">保存</button>
+          <div class="btns"><button class="subbtn del" id="l-del">消す</button><button class="subbtn" id="l-cancel">やめる</button></div>
+        </div>
+        <div class="card">
+          <div class="h">ホームに「あと何円」を出します（内訳ではなくカテゴリで数えます）</div>
+          <div id="l-list"></div>
+          <button class="addbtn" id="l-add">＋ 上限を足す</button>
         </div>
       </div>
 
@@ -262,6 +283,17 @@
     $('pace').textContent = '● ' + (s.month < 0 ? `使えるお金を ${yen(-s.month)} オーバー` : p > 0 ? `予定より ${yen(p)} 使いすぎ` : p < 0 ? `予定より ${yen(-p)} 少ない` : '予定どおり') + `（目安 ${yen(s.pace)}）`;
     $('pace').style.color = `var(--${s.signal[0]})`;
     }
+    // カテゴリの上限。残り2割を切ったら黄、超えたら赤（GAS が古いままなら出さない）
+    const lims = data.limits || [];
+    $('limits-card').hidden = !lims.length;
+    $('limits').innerHTML = lims.map(l => {
+      const left = l.amount - l.used, color = left < 0 ? 'red' : left < l.amount * 0.2 ? 'yellow' : 'green';
+      const when = l.per === '年' ? `${l.key}年` : `${Number(l.key.slice(5))}月`;
+      return `<div class="lim"><div class="amt"><b>${icon(l.cat)} ${esc(l.label || l.cat)}（${when}）</b>` +
+        (left < 0 ? `<span class="minus">${yen(-left)} オーバー</span>` : `<span>あと ${yen(left)}</span>`) + `</div>` +
+        `<div class="bar"><i class="${color}" style="width:${Math.min(l.used / l.amount, 1) * 100}%"></i></div>` +
+        `<small>${yen(l.used)} / ${yen(l.amount)}</small></div>`;
+    }).join('');
     const m = data.review.months[0];
     $('flow').innerHTML = `<div><small>収入</small><b>${yen(m.income)}</b></div><div><small>支出（固定費こみ）</small><b>${yen(m.expense)}</b></div>` +
       `<div><small>振替（貯金・投資）</small><b>${yen(m.transfer)}</b></div>`;
@@ -361,6 +393,32 @@
       `<b class="${f.active ? '' : 'off'}">${yen(f.amount)}</b></button>`).join('') || '<div class="note">まだありません</div>';
     $('f-list').querySelectorAll('.item').forEach(b => b.onclick = () => fStart(data.fixed[b.dataset.i]));
   }
+  // ---- 設定：上限 ----
+  let lEditing = null;
+  function renderLimits() {
+    const ls = data.limits || [];
+    $('l-list').innerHTML = ls.map((l, i) =>
+      `<button class="item" data-i="${i}"><i class="ic">${icon(l.cat)}</i><span>${esc(l.cat)}<small>${l.per}の上限${l.label ? '・' + esc(l.label) : ''}</small></span>` +
+      `<b>${yen(l.amount)}</b></button>`).join('') || '<div class="note">まだありません</div>';
+    $('l-list').querySelectorAll('.item').forEach(b => b.onclick = () => lStart(ls[b.dataset.i]));
+  }
+  function lStart(l) { // l が空なら新しく足す
+    lEditing = l || null;
+    $('l-edit-h').textContent = l ? '上限を直す' : '上限を足す';
+    opts($('l-cat'), Object.keys(data.cats['支出'] || {}), l ? l.cat : '');
+    $('l-per').value = l ? l.per : '月'; $('l-amount').value = l ? l.amount : ''; $('l-label').value = l ? l.label : '';
+    $('l-del').hidden = !l; $('l-edit').hidden = false; $('msg').textContent = ''; window.scrollTo(0, 0);
+  }
+  function lEnd() { lEditing = null; $('l-edit').hidden = true; }
+  $('l-add').onclick = () => lStart(null);
+  $('l-cancel').onclick = lEnd;
+  $('l-save').onclick = () => call('saveLimit', {
+    oldCat: lEditing && lEditing.cat, cat: $('l-cat').value, per: $('l-per').value, amount: $('l-amount').value, label: $('l-label').value,
+  }, '保存しました ✓', lEnd);
+  $('l-del').onclick = () => {
+    if (confirm(`「${lEditing.cat}」の上限を消しますか？（記録はそのまま）`)) call('deleteLimit', { cat: lEditing.cat }, '消しました ✓', lEnd);
+  };
+
   function cStart(cat) { // cat が空なら新しく足す
     cEditing = cat || '';
     $('c-edit-h').textContent = cat ? 'カテゴリを直す' : `カテゴリを足す（${cType}）`;
@@ -403,7 +461,7 @@
   // 設定の中の切り替え（カテゴリ／毎月の自動記録）
   $('s-seg').querySelectorAll('button').forEach(b => b.onclick = () => {
     $('s-seg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-    ['cat', 'fix', 'conn'].forEach(v => $('s-' + v).hidden = b.dataset.v !== v);
+    ['cat', 'fix', 'lim', 'conn'].forEach(v => $('s-' + v).hidden = b.dataset.v !== v);
   });
   function openConn() { // 設定タブの「接続」を開く
     document.querySelector('nav button[data-p=settings]').click();
@@ -418,7 +476,7 @@
     start();
   };
 
-  function render() { renderHome(); renderRecord(); renderHistory(); renderAnalysis(); renderSettings(); }
+  function render() { renderHome(); renderRecord(); renderHistory(); renderAnalysis(); renderSettings(); renderLimits(); }
 
   // ---- 直す・消す ----
   // シートの「カテゴリ」に無い分類（固定費の分類など）でも選べるよう、今の値を足しておく
@@ -473,7 +531,7 @@
 
   // ---- サーバー（GAS）とのやりとり ----
   // GAS の URL は「設定 → 接続」で入れて、このスマホの中（localStorage）だけに保存する
-  const btns = ['save', 'e-save', 'e-del', 'c-save', 'c-del', 'f-save', 'f-del', 'gas-save'];
+  const btns = ['save', 'e-save', 'e-del', 'c-save', 'c-del', 'f-save', 'f-del', 'l-save', 'l-del', 'gas-save'];
   function busy(on) { btns.forEach(id => $(id).disabled = on); }
   function load(d) {
     data = d; stale = false; render();
