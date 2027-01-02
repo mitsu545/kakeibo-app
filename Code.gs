@@ -1,6 +1,7 @@
 // ===== 家計簿（スプシ＋GAS） =====
 // シート名と列の並び（AIで分析しやすいよう、1行=1件のシンプルな表）
-const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費' };
+const SH = { REC: '記録', CAT: 'カテゴリ', FIX: '固定費', LIM: '上限' };
+const LIM_HEAD = ['カテゴリ', '期間(月/年)', '上限', '表示名'];
 const KARI = '（仮）'; // メールがまだ届いていない固定費のメモに付ける印
 const REC_HEAD = ['日付', '種類', 'カテゴリ', '内訳', '金額', 'メモ', '入力元', '計上'];
 const ALLOC = ['一括', '月', '年']; // 計上のしかた（その日に全額／月で等分／年で等分）
@@ -145,7 +146,7 @@ function doGet() {
 }
 
 // 本文は {"action": "addRecord", "arg": {...}} の形
-const API_ = { getData, addRecord, updateRecord, deleteRecord, saveCategory, deleteCategory, saveFixed, deleteFixed };
+const API_ = { getData, addRecord, updateRecord, deleteRecord, saveCategory, deleteCategory, saveFixed, deleteFixed, saveLimit, deleteLimit };
 function doPost(e) {
   try {
     const req = JSON.parse(e && e.postData ? e.postData.contents : '{}');
@@ -196,7 +197,7 @@ function getData() {
     return { date: d, cat: r[2], sub: String(r[3]), memo: String(r[5]), amount: Number(r[4]), alloc: alloc_(r),
       from: d.slice(0, 7), to: ym_(new Date(s0.getFullYear(), s0.getMonth() + n - 1, 1)), perMonth: Math.round(Number(r[4]) / n) };
   }).filter(x => x.from <= month && month <= x.to);
-  return { cats, icons, recent, fixed, spread, summary: summary_(recs), monthRecs, review: review_(recs) };
+  return { cats, icons, recent, fixed, spread, summary: summary_(recs), monthRecs, review: review_(recs), limits: limits_(recs) };
 }
 
 // 入力のチェック。シートに書く6列（日付〜メモ）を返す
@@ -330,6 +331,53 @@ function checkFix_(sh, o) {
   const row = Number(o.row);
   const ok = row >= 2 && row <= sh.getLastRow() && String(sh.getRange(row, 1).getValue()) === o.origName;
   if (!ok) throw new Error('シートの内容が変わっています。画面を開き直してください');
+}
+
+// ---------- カテゴリの上限（月か年） ----------
+// 種類「支出」で、カテゴリ（大）の名前が同じ記録だけを数える。内訳は見ない。
+// 等分した記録も、払った日に全額で数える
+function limits_(recs) {
+  const today = fmt_(new Date());
+  return readRows_(SH.LIM).filter(r => r[0] && Number(r[2]) > 0).map(r => {
+    const cat = String(r[0]), per = r[1] === '年' ? '年' : '月', key = today.slice(0, per === '年' ? 4 : 7);
+    const used = recs.filter(x => x[1] === '支出' && x[2] === cat && fmt_(x[0]).startsWith(key)).reduce((s, x) => s + (Number(x[4]) || 0), 0);
+    return { cat, per, amount: Number(r[2]), label: String(r[3] || ''), key, used };
+  });
+}
+
+// o = { oldCat（新しく足すときは空）, cat, per, amount, label }。1カテゴリに上限は1つ
+function saveLimit(o) {
+  const amount = Math.round(Number(o.amount));
+  if (!o.cat || !['月', '年'].includes(o.per) || !(amount > 0)) throw new Error('カテゴリ・期間・上限を確認してください');
+  withLimitLock_(sh => {
+    const rows = readRows_(SH.LIM).map(r => String(r[0]));
+    if (o.cat !== o.oldCat && rows.includes(o.cat)) throw new Error('このカテゴリの上限はもうあります');
+    const v = [o.cat, o.per, amount, String(o.label || '').trim()];
+    if (!o.oldCat) return sh.appendRow(v);
+    sh.getRange(limitRow_(rows, o.oldCat), 1, 1, v.length).setValues([v]);
+  });
+  return getData();
+}
+
+function deleteLimit(o) {
+  withLimitLock_(sh => sh.deleteRow(limitRow_(readRows_(SH.LIM).map(r => String(r[0])), o.cat)));
+  return getData();
+}
+
+function limitRow_(rows, cat) {
+  const i = rows.indexOf(cat);
+  if (i < 0) throw new Error('シートの内容が変わっています。画面を開き直してください');
+  return i + 2;
+}
+
+function withLimitLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss = SpreadsheetApp.getActive();
+    makeSheet_(ss, SH.LIM, LIM_HEAD, []); // なければ作る
+    fn(ss.getSheetByName(SH.LIM));
+  } finally { lock.releaseLock(); }
 }
 
 // ---------- 「使えるお金」の計算 ----------
