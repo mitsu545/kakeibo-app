@@ -335,6 +335,7 @@ function checkFix_(sh, o) {
 // ---------- 「使えるお金」の計算 ----------
 // 考え方：期間のはじめ時点の残り予算を、月末までの日数で割って「1日あたり」を出し、
 //        期間の日数ぶんを掛ける。そこから期間中に使った分を引く。
+//        画面に出す「使った額」は買い物の分だけ（固定費は「使えるお金」から先に引いて見せる）。
 function summary_(recs) {
   const now = new Date(fmt_(new Date()) + 'T00:00:00');
   const { income, transfer, budget } = budget_(recs, now);
@@ -344,12 +345,14 @@ function summary_(recs) {
   const wEnd = new Date(wStart); wEnd.setDate(wStart.getDate() + 6);
   const max = (a, b) => (a > b ? a : b), min = (a, b) => (a < b ? a : b);
 
-  // 予算（先月の収入 − 今月の振替）とくらべるのは支出すべて（固定費もふくむ）
   // 「月で等分」「年で等分」は、日ごとのかけらに分けてから数える
-  const spent = [].concat(...recs.filter(r => r[1] === '支出').map(pieces_));
-  const sum = (from, to) => {
+  const toPieces = rs => [].concat(...rs.map(pieces_));
+  const out = recs.filter(r => r[1] === '支出');
+  const spent = toPieces(out);                              // 支出すべて（残りの計算に使う）
+  const shop = toPieces(out.filter(r => r[6] !== '固定費')); // 買い物だけ（使った額に使う）
+  const sum = (from, to, list = spent) => {
     const f = fmt_(from), t = fmt_(to); // 日付の変換は遅いので、かけらごとにせず1回だけ
-    return spent.filter(x => x.d >= f && x.d <= t).reduce((s, x) => s + x.a, 0);
+    return list.filter(x => x.d >= f && x.d <= t).reduce((s, x) => s + x.a, 0);
   };
   const days = (a, b) => Math.round((b - a) / 86400000) + 1;
   const dayBefore = d => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
@@ -358,22 +361,23 @@ function summary_(recs) {
   const canUse = (from, to) => {
     from = max(from, mStart); to = min(to, mEnd); // 月をまたぐ週は今月分だけ
     const before = budget - sum(mStart, dayBefore(from));
-    // 使った額は「今日まで」。等分の明日以降の分は「予約ずみ」として残りから先に引く
-    const used = sum(from, min(to, now)), rsv = to > now ? sum(new Date(now.getTime() + 86400000), to) : 0;
-    return { used: Math.round(used), rsv: Math.round(rsv), left: Math.floor(before / days(from, mEnd) * days(from, to) - used - rsv) };
+    // 残りは支出すべてを引く（done＝今日まで、rsv＝等分などの明日以降の分）。画面に出す used は今日までの買い物だけ
+    const done = sum(from, min(to, now)), rsv = to > now ? sum(new Date(now.getTime() + 86400000), to) : 0;
+    return { used: Math.round(sum(from, min(to, now), shop)), left: Math.floor(before / days(from, mEnd) * days(from, to) - done - rsv) };
   };
   const m = canUse(mStart, mEnd), w = canUse(wStart, wEnd), t = canUse(now, now);
-  // ペースの目安 ＝ 予算 × 今日までの日数 ÷ 今月の日数（今日までに使ってよい金額）
-  const pace = Math.floor(budget * now.getDate() / mEnd.getDate());
+  const fixed = Math.round(sum(mStart, mEnd) - sum(mStart, mEnd, shop)); // 今月の固定費
+  const usable = budget - fixed; // 使えるお金 ＝ 先月の収入 − 今月の振替 − 今月の固定費
+  // ペースの目安 ＝ 使えるお金 × 今日までの日数 ÷ 今月の日数（今日までに使ってよい金額）
+  const pace = Math.round(usable * now.getDate() / mEnd.getDate());
   const wFrom = max(wStart, mStart), wTo = min(wEnd, mEnd);
   return {
-    budget, income, transfer, // 予算と、その内訳（先月の収入・今月の振替）
+    budget: usable, income, transfer, fixed, // 使えるお金と、その内訳（先月の収入・今月の振替・今月の固定費）
     month: m.left, week: w.left, today: t.left,
     usedMonth: m.used, usedWeek: w.used, usedToday: t.used,
-    rsvMonth: m.rsv, rsvWeek: w.rsv, // 等分の明日以降の分（予約ずみ）
     pace,
     paceDiff: m.used - pace, // ＋なら使いすぎ
-    paceRateMonth: pace / (budget || 1),              // 棒の上の目安の位置（0〜1）
+    paceRateMonth: pace / (usable || 1),              // 棒の上の目安の位置（0〜1）
     paceRateWeek: days(wFrom, now) / days(wFrom, wTo),
     signal: m.left < 0 ? 'red' : m.used > pace ? 'yellow' : 'green',
   };
